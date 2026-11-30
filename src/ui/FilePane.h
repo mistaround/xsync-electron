@@ -23,6 +23,7 @@ namespace xsync {
 
 class FileListModel;
 class FileSortFilterProxyModel;
+class PathBreadcrumbBar;
 class SessionStore;
 class SshClient;
 class TransferManager;
@@ -55,6 +56,7 @@ public:
     void reconnect();
     void setShowHidden(bool show);
     void focusFileList();
+    void focusPathBar();
 
     // Per-host path bookmarks
     void bookmarkPath(const QString& path, const QString& suggestedName = {});
@@ -122,7 +124,7 @@ private:
     QToolButton* backBtn_ = nullptr;
     QToolButton* upBtn_ = nullptr;
     QToolButton* homeBtn_ = nullptr;
-    QLineEdit* pathEdit_ = nullptr;
+    PathBreadcrumbBar* pathBar_ = nullptr;
     QToolButton* starBtn_ = nullptr;
     QToolButton* bookmarksBtn_ = nullptr;
     QMenu* bookmarksMenu_ = nullptr;

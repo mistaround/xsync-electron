@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(xsync VERSION 1.0.2 LANGUAGES C CXX)
+project(xsync VERSION 1.0.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -116,6 +116,8 @@ add_library(xsync_ui STATIC
     src/ui/FileListModel.cpp
     src/ui/FileTableView.h
     src/ui/FileTableView.cpp
+    src/ui/PathBreadcrumbBar.h
+    src/ui/PathBreadcrumbBar.cpp
     src/ui/FilePane.h
     src/ui/FilePane.cpp
     src/ui/PaneTabWidget.h

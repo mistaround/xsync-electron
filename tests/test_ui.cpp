@@ -8,6 +8,7 @@
 #include "ui/IconCache.h"
 #include "ui/MainWindow.h"
 #include "ui/PaneTabWidget.h"
+#include "ui/PathBreadcrumbBar.h"
 #include "ui/SessionEditDialog.h"
 #include "ui/SessionManagerDialog.h"
 #include "ui/ThemeManager.h"
@@ -630,6 +631,22 @@ private:
                 QVERIFY2(std::abs(le->height() - backBtn->height()) <= 1,
                          qPrintable(QStringLiteral("FilePane nav QLineEdit height %1 != %2")
                                         .arg(le->height()).arg(backBtn->height())));
+            }
+            auto* pathBar = leftPane->findChild<PathBreadcrumbBar*>();
+            QVERIFY(pathBar != nullptr);
+            QVERIFY2(std::abs(pathBar->height() - backBtn->height()) <= 1,
+                     qPrintable(QStringLiteral("PathBreadcrumbBar height %1 != %2")
+                                    .arg(pathBar->height()).arg(backBtn->height())));
+            auto* bcFrame = pathBar->findChild<QFrame*>(QStringLiteral("pathBreadcrumbFrame"));
+            QVERIFY(bcFrame != nullptr && bcFrame->isVisible());
+            for (QToolButton* segBtn : bcFrame->findChildren<QToolButton*>()) {
+                if (!segBtn->isVisible()) continue;
+                QVERIFY2(bcFrame->contentsRect().contains(segBtn->geometry()),
+                         qPrintable(QStringLiteral("Breadcrumb button '%1' (%2,%3 %4x%5) overflows frame (%6x%7)")
+                                        .arg(segBtn->text())
+                                        .arg(segBtn->x()).arg(segBtn->y())
+                                        .arg(segBtn->width()).arg(segBtn->height())
+                                        .arg(bcFrame->width()).arg(bcFrame->height())));
             }
 
             // Star toggle 0px jitter check
@@ -1546,6 +1563,16 @@ private slots:
         QVERIFY2(lightDangerPressedBg.isValid(), qPrintable(parseErr));
         const QColor lightDangerPressedFg = extractQssColor(QStringLiteral("QPushButton[variant=\"danger\"]:pressed"), QStringLiteral("color"), parseErr);
         QVERIFY2(lightDangerPressedFg.isValid(), qPrintable(parseErr));
+        const QColor lightPathBg = extractQssColor(QStringLiteral("QFrame#pathBreadcrumbFrame"), QStringLiteral("background-color"), parseErr);
+        QVERIFY2(lightPathBg.isValid(), qPrintable(parseErr));
+        const QColor lightPathSegFg = extractQssColor(QStringLiteral("QToolButton#pathSegmentBtn"), QStringLiteral("color"), parseErr);
+        QVERIFY2(lightPathSegFg.isValid(), qPrintable(parseErr));
+        const QColor lightPathCurFg = extractQssColor(QStringLiteral("QToolButton#pathSegmentBtn[current=\"true\"]"), QStringLiteral("color"), parseErr);
+        QVERIFY2(lightPathCurFg.isValid(), qPrintable(parseErr));
+        const QColor lightPathHoverBg = extractQssColor(QStringLiteral("QToolButton#pathSegmentBtn:hover"), QStringLiteral("background-color"), parseErr);
+        QVERIFY2(lightPathHoverBg.isValid(), qPrintable(parseErr));
+        const QColor lightPathHoverFg = extractQssColor(QStringLiteral("QToolButton#pathSegmentBtn:hover"), QStringLiteral("color"), parseErr);
+        QVERIFY2(lightPathHoverFg.isValid(), qPrintable(parseErr));
 
         assertContrast(lightWidgetFg, lightDlgBg, "light.qss QWidget color on QDialog");
         assertContrast(lightFooterFg, lightFooterBg, "light.qss QLabel#paneFooter");
@@ -1560,6 +1587,9 @@ private slots:
         assertContrast(lightDangerFg, lightDangerBg, "light.qss variant=danger");
         assertContrast(lightDangerHoverFg, lightDangerHoverBg, "light.qss variant=danger:hover");
         assertContrast(lightDangerPressedFg, lightDangerPressedBg, "light.qss variant=danger:pressed");
+        assertContrast(lightPathSegFg, lightPathBg, "light.qss #pathSegmentBtn on #pathBreadcrumbFrame");
+        assertContrast(lightPathCurFg, lightPathBg, "light.qss #pathSegmentBtn[current=true] on #pathBreadcrumbFrame");
+        assertContrast(lightPathHoverFg, lightPathHoverBg, "light.qss #pathSegmentBtn:hover");
     }
 
     void testInitialRightSessionLongHostnameSplit() {
@@ -1674,6 +1704,179 @@ private slots:
         }
 
         transferMgr.shutdown();
+    }
+
+    void testPathBreadcrumbNavigationAndEditMode() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+
+        const QString lvl1 = QDir::cleanPath(tmp.filePath(QStringLiteral("alpha")));
+        const QString lvl2 = QDir::cleanPath(lvl1 + QStringLiteral("/R&D"));
+        const QString lvl3 = QDir::cleanPath(lvl2 + QStringLiteral("/模型"));
+        const QString leaf = QDir::cleanPath(lvl3 + QStringLiteral("/leaf"));
+        const QString deep = QDir::cleanPath(leaf + QStringLiteral("/sub_one/sub_two/sub_three/deep_dir"));
+        QVERIFY(QDir().mkpath(deep));
+
+        SessionStore store(tmp.filePath(QStringLiteral("sessions.json")));
+        MainWindow win(&store, nullptr, {});
+        win.setAttribute(Qt::WA_DeleteOnClose, false);
+        win.resize(1340, 840);
+        win.show();
+        win.raise();
+        win.activateWindow();
+        QCoreApplication::processEvents();
+        QTest::qWait(40);
+
+        FilePane* leftPane = win.leftTabs()->currentFilePane();
+        FilePane* rightPane = win.rightTabs()->currentFilePane();
+        QVERIFY(leftPane && rightPane);
+
+        leftPane->navigateTo(leaf, false);
+        QCoreApplication::processEvents();
+        QCOMPARE(leftPane->currentPath(), leaf);
+
+        auto* pathBar = leftPane->findChild<PathBreadcrumbBar*>();
+        QVERIFY(pathBar != nullptr);
+        QVERIFY(!pathBar->isEditing());
+        QCOMPARE(pathBar->path(), leaf);
+
+        auto findVisibleSegmentBtn = [&](const QString& targetPath) -> QToolButton* {
+            for (QToolButton* btn : pathBar->findChildren<QToolButton*>(QStringLiteral("pathSegmentBtn"))) {
+                if (btn->isVisible() && btn->toolTip() == targetPath) {
+                    return btn;
+                }
+            }
+            return nullptr;
+        };
+
+        // 1. Click an intermediate CJK level ("模型") -> jumps directly & records history
+        QToolButton* lvl3Btn = findVisibleSegmentBtn(lvl3);
+        QVERIFY2(lvl3Btn != nullptr, "Expected visible segment button for lvl3");
+        lvl3Btn->click();
+        QCoreApplication::processEvents();
+        QCOMPARE(leftPane->currentPath(), lvl3);
+        QCOMPARE(pathBar->path(), lvl3);
+
+        // Verify Back returns to leaf
+        leftPane->goBack();
+        QCoreApplication::processEvents();
+        QCOMPARE(leftPane->currentPath(), leaf);
+
+        // 2. Click level containing '&' ("R&D"): mnemonic escaped as "R&&D", click jumps to lvl2
+        QToolButton* lvl2Btn = findVisibleSegmentBtn(lvl2);
+        QVERIFY2(lvl2Btn != nullptr, "Expected visible segment button for R&D");
+        QVERIFY2(lvl2Btn->text().contains(QStringLiteral("R&&D")),
+                 qPrintable(QStringLiteral("Expected escaped mnemonic in '%1'").arg(lvl2Btn->text())));
+        lvl2Btn->click();
+        QCoreApplication::processEvents();
+        QCOMPARE(leftPane->currentPath(), lvl2);
+
+        // 3. Deep path + narrow width overflow dropdown ("…") exposes collapsed ancestors & navigates on click
+        leftPane->navigateTo(deep, false);
+        win.resize(1024, 768);
+        QCoreApplication::processEvents();
+        QTest::qWait(40);
+
+        QVERIFY2(pathBar->isOverflowVisible(), "Expected overflow button for deep path in narrow pane");
+        QVERIFY(pathBar->firstVisibleSegmentIndex() > 0);
+
+        auto* overflowBtn = pathBar->findChild<QToolButton*>(QStringLiteral("pathOverflowBtn"));
+        QVERIFY(overflowBtn && overflowBtn->isVisible());
+        overflowBtn->click();
+        QCoreApplication::processEvents();
+        QTest::qWait(30);
+
+        QMenu* ovMenu = pathBar->overflowMenu();
+        QVERIFY(ovMenu != nullptr);
+        QCOMPARE(ovMenu->actions().size(), pathBar->firstVisibleSegmentIndex());
+
+        QAction* chosenAct = nullptr;
+        QString expectedTarget;
+        for (QAction* act : ovMenu->actions()) {
+            if (act->toolTip() == lvl1) {
+                chosenAct = act;
+                expectedTarget = lvl1;
+                break;
+            }
+        }
+        if (!chosenAct) {
+            chosenAct = ovMenu->actions().first();
+            expectedTarget = chosenAct->toolTip();
+        }
+        QVERIFY(chosenAct != nullptr && !expectedTarget.isEmpty());
+        ovMenu->hide();
+        chosenAct->trigger();
+        QCoreApplication::processEvents();
+        QCOMPARE(leftPane->currentPath(), expectedTarget);
+
+        // Restore wide size and return to lvl2 for edit mode tests
+        win.resize(1340, 840);
+        leftPane->navigateTo(lvl2, false);
+        win.activateWindow();
+        QCoreApplication::processEvents();
+        QTest::qWait(40);
+
+        // 4. Clicking trailing blank area enters Edit Mode with full path selected
+        auto* bcFrame = pathBar->findChild<QFrame*>(QStringLiteral("pathBreadcrumbFrame"));
+        QVERIFY(bcFrame && bcFrame->isVisible());
+        const QPoint blankPos(bcFrame->width() - 6, bcFrame->height() / 2);
+        QTest::mouseClick(bcFrame, Qt::LeftButton, Qt::NoModifier, blankPos);
+        QCoreApplication::processEvents();
+        QVERIFY(pathBar->isEditing());
+        QVERIFY(pathBar->lineEdit()->isVisible());
+        QCOMPARE(pathBar->lineEdit()->text(), lvl2);
+        QCOMPARE(pathBar->lineEdit()->selectedText(), lvl2);
+
+        // Escape cancels edit mode and restores breadcrumbs
+        pathBar->lineEdit()->setText(QStringLiteral("/should/not/apply"));
+        QTest::keyClick(pathBar->lineEdit(), Qt::Key_Escape);
+        QCoreApplication::processEvents();
+        QVERIFY(!pathBar->isEditing());
+        QCOMPARE(leftPane->currentPath(), lvl2);
+        QCOMPARE(pathBar->lineEdit()->text(), lvl2);
+
+        // 5. focusPathBar() + typing path + Enter navigates & exits edit mode
+        leftPane->focusPathBar();
+        QCoreApplication::processEvents();
+        QVERIFY(pathBar->isEditing());
+        pathBar->lineEdit()->setText(lvl3);
+        QTest::keyClick(pathBar->lineEdit(), Qt::Key_Return);
+        QCoreApplication::processEvents();
+        QVERIFY(!pathBar->isEditing());
+        QCOMPARE(leftPane->currentPath(), lvl3);
+        QCOMPARE(pathBar->path(), lvl3);
+
+        // 6. FocusOut exits edit mode and reverts unsaved edits
+        leftPane->focusPathBar();
+        QCoreApplication::processEvents();
+        QVERIFY(pathBar->isEditing());
+        pathBar->lineEdit()->setText(QStringLiteral("/unsaved/edit"));
+        leftPane->focusFileList();
+        QCoreApplication::processEvents();
+        QVERIFY(!pathBar->isEditing());
+        QCOMPARE(pathBar->lineEdit()->text(), lvl3);
+
+        // 7. Clicking a breadcrumb in right pane activates rightPane
+        rightPane->navigateTo(lvl3, false);
+        QCoreApplication::processEvents();
+        QSignalSpy rightActivatedSpy(rightPane, &FilePane::paneActivated);
+        auto* rightPathBar = rightPane->findChild<PathBreadcrumbBar*>();
+        QVERIFY(rightPathBar != nullptr);
+        QToolButton* rightLvl2Btn = nullptr;
+        for (QToolButton* btn : rightPathBar->findChildren<QToolButton*>(QStringLiteral("pathSegmentBtn"))) {
+            if (btn->isVisible() && btn->toolTip() == lvl2) {
+                rightLvl2Btn = btn;
+                break;
+            }
+        }
+        QVERIFY(rightLvl2Btn != nullptr);
+        rightLvl2Btn->click();
+        QCoreApplication::processEvents();
+        QCOMPARE(rightPane->currentPath(), lvl2);
+        QVERIFY(rightActivatedSpy.count() >= 1);
+
+        win.close();
+        QCoreApplication::processEvents();
     }
 };
 

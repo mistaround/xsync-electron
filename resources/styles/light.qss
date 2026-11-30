@@ -796,6 +796,51 @@ QFrame#paneHeader {
     background-color: #f8fafc;
     border-bottom: 1px solid #e2e8f0;
 }
+QFrame#pathBreadcrumbFrame {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+}
+QFrame#pathBreadcrumbFrame:hover {
+    border-color: #94a3b8;
+}
+QLabel#pathPlaceholder {
+    color: #94a3b8;
+    background-color: transparent;
+    padding: 0px 5px;
+}
+QLabel#pathSep {
+    color: #94a3b8;
+    background-color: transparent;
+}
+QToolButton#pathSegmentBtn,
+QToolButton#pathOverflowBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0px 5px;
+    min-height: 20px;
+    max-height: 20px;
+    min-width: 0px;
+    color: #475569;
+    outline: 0;
+}
+QToolButton#pathSegmentBtn[current="true"] {
+    color: #0f172a;
+    font-weight: 600;
+}
+QToolButton#pathSegmentBtn:hover,
+QToolButton#pathOverflowBtn:hover {
+    background-color: #e2e8f0;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+QToolButton#pathSegmentBtn:pressed,
+QToolButton#pathOverflowBtn:pressed {
+    background-color: #cbd5e1;
+    border-color: #94a3b8;
+    color: #0f172a;
+}
 QLabel#paneFooter {
     background-color: #f8fafc;
     border-top: 1px solid #e2e8f0;

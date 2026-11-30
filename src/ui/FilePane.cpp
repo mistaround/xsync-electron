@@ -8,6 +8,7 @@
 #include "ui/BookmarkManagerDialog.h"
 #include "ui/FileListModel.h"
 #include "ui/IconCache.h"
+#include "ui/PathBreadcrumbBar.h"
 #include "ui/ThemeManager.h"
 
 #include <QApplication>
@@ -25,6 +26,7 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QResizeEvent>
+#include <QShortcut>
 #include <QStyle>
 #include <QToolButton>
 #include <QUrl>
@@ -219,11 +221,29 @@ void FilePane::setupUi() {
                      QStringLiteral("Home Directory"));
     connect(homeBtn_, &QToolButton::clicked, this, &FilePane::goHome);
 
-    pathEdit_ = new QLineEdit(navBar);
-    pathEdit_->setPlaceholderText(QStringLiteral("Enter path and press Enter..."));
-    connect(pathEdit_, &QLineEdit::returnPressed, this, [this]() {
-        navigateTo(pathEdit_->text(), true);
+    pathBar_ = new PathBreadcrumbBar(navBar);
+    pathBar_->setPlaceholderText(QStringLiteral("Enter path and press Enter..."));
+    connect(pathBar_, &PathBreadcrumbBar::pathActivated, this, [this](const QString& target) {
+        navigateTo(target, true);
     });
+    connect(pathBar_, &PathBreadcrumbBar::pathSubmitted, this, [this](const QString& target) {
+        navigateTo(target, true);
+        focusFileList();
+    });
+    connect(pathBar_, &PathBreadcrumbBar::editCanceled, this, [this]() {
+        focusFileList();
+    });
+    connect(pathBar_, &PathBreadcrumbBar::activated, this, [this]() {
+        emit paneActivated(this);
+    });
+
+    auto* focusPathSc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+L")), this);
+    focusPathSc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(focusPathSc, &QShortcut::activated, this, &FilePane::focusPathBar);
+
+    auto* altFocusPathSc = new QShortcut(QKeySequence(QStringLiteral("Alt+D")), this);
+    altFocusPathSc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(altFocusPathSc, &QShortcut::activated, this, &FilePane::focusPathBar);
 
     starBtn_ = new QToolButton(navBar);
     configureIconBtn(starBtn_, QStringLiteral("starBtn"), IconCache::starOutlineIcon(),
@@ -256,7 +276,7 @@ void FilePane::setupUi() {
     navLayout->addWidget(backBtn_);
     navLayout->addWidget(upBtn_);
     navLayout->addWidget(homeBtn_);
-    navLayout->addWidget(pathEdit_, 1);
+    navLayout->addWidget(pathBar_, 1);
     navLayout->addWidget(starBtn_);
     navLayout->addWidget(bookmarksBtn_);
     navLayout->addWidget(filterEdit_);
@@ -277,7 +297,6 @@ void FilePane::setupUi() {
     tableView_->setColumnWidth(FileListModel::ColPermissions, 108);
     tableView_->setContextMenuPolicy(Qt::CustomContextMenu);
     tableView_->installEventFilter(this);
-    pathEdit_->installEventFilter(this);
 
     connect(filterEdit_, &QLineEdit::textChanged, proxy_, &FileSortFilterProxyModel::setNameFilter);
     connect(tableView_, &QTableView::doubleClicked, this, &FilePane::onRowDoubleClicked);
@@ -307,7 +326,7 @@ void FilePane::setupUi() {
 }
 
 bool FilePane::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::FocusIn && (watched == tableView_ || watched == pathEdit_)) {
+    if (event->type() == QEvent::FocusIn && watched == tableView_) {
         emit paneActivated(this);
     }
     return QWidget::eventFilter(watched, event);
@@ -400,7 +419,7 @@ void FilePane::updateFooterSummary() {
 
 void FilePane::applyDirectoryEntries(const QString& path, std::vector<FileEntry> entries) {
     currentPath_ = path;
-    pathEdit_->setText(currentPath_);
+    pathBar_->setPath(currentPath_);
     tableView_->setContextInfo(endpoint_, currentPath_);
     if (backBtn_) {
         backBtn_->setEnabled(!history_.empty());
@@ -601,7 +620,7 @@ void FilePane::navigateTo(const QString& path, bool recordHistory) {
         QString err;
         if (!LocalFileSystem::listDirectory(norm, entries, err)) {
             QMessageBox::warning(this, QStringLiteral("Navigation Error"), err);
-            pathEdit_->setText(currentPath_);
+            pathBar_->setPath(currentPath_);
             return;
         }
         if (recordHistory && !currentPath_.isEmpty() && currentPath_ != norm) {
@@ -634,7 +653,7 @@ void FilePane::navigateTo(const QString& path, bool recordHistory) {
                 busy_ = false;
                 if (!ok) {
                     updateHeaderUi(QStringLiteral("Error"), true);
-                    pathEdit_->setText(currentPath_);
+                    pathBar_->setPath(currentPath_);
                     emit logMessage(QStringLiteral("Failed to list %1: %2").arg(norm, err));
                     return;
                 }
@@ -690,6 +709,12 @@ void FilePane::setShowHidden(bool show) {
 
 void FilePane::focusFileList() {
     tableView_->setFocus();
+}
+
+void FilePane::focusPathBar() {
+    if (pathBar_) {
+        pathBar_->enterEditMode();
+    }
 }
 
 std::vector<FileEntry> FilePane::selectedEntries() const {

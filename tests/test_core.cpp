@@ -5,6 +5,7 @@
 #include "core/Types.h"
 #include "ui/FileListModel.h"
 #include "ui/FileTableView.h"
+#include "ui/PathBreadcrumbBar.h"
 #include "ui/SessionEditDialog.h"
 
 #include <QDir>
@@ -346,6 +347,78 @@ Host gpu-train
         QVERIFY(s2.removeBookmark(epA, QStringLiteral("/data/ckpts")));
         QCOMPARE(s2.bookmarksFor(epA).size(), size_t(1));
         QCOMPARE(s2.bookmarksFor(epB).size(), size_t(1));
+    }
+
+    void testPathBreadcrumbParsing() {
+        QVERIFY(PathBreadcrumbBar::parseSegments(QString()).empty());
+        QVERIFY(PathBreadcrumbBar::parseSegments(QStringLiteral("   ")).empty());
+
+        // POSIX root & repeated slashes
+        {
+            const auto segs = PathBreadcrumbBar::parseSegments(QStringLiteral("/"));
+            QCOMPARE(segs.size(), size_t(1));
+            QCOMPARE(segs[0].label, QStringLiteral("/"));
+            QCOMPARE(segs[0].fullPath, QStringLiteral("/"));
+        }
+        {
+            const auto segs = PathBreadcrumbBar::parseSegments(QStringLiteral("///etc//ssh/"));
+            QCOMPARE(segs.size(), size_t(3));
+            QCOMPARE(segs[0].label, QStringLiteral("/"));
+            QCOMPARE(segs[0].fullPath, QStringLiteral("/"));
+            QCOMPARE(segs[1].label, QStringLiteral("etc"));
+            QCOMPARE(segs[1].fullPath, QStringLiteral("/etc"));
+            QCOMPARE(segs[2].label, QStringLiteral("ssh"));
+            QCOMPARE(segs[2].fullPath, QStringLiteral("/etc/ssh"));
+        }
+
+        // POSIX nested with spaces, Unicode, and '&'
+        {
+            const auto segs = PathBreadcrumbBar::parseSegments(QStringLiteral("/data/模型权重/my folder/R&D"));
+            QCOMPARE(segs.size(), size_t(5));
+            QCOMPARE(segs[0].fullPath, QStringLiteral("/"));
+            QCOMPARE(segs[1].label, QStringLiteral("data"));
+            QCOMPARE(segs[1].fullPath, QStringLiteral("/data"));
+            QCOMPARE(segs[2].label, QStringLiteral("模型权重"));
+            QCOMPARE(segs[2].fullPath, QStringLiteral("/data/模型权重"));
+            QCOMPARE(segs[3].label, QStringLiteral("my folder"));
+            QCOMPARE(segs[3].fullPath, QStringLiteral("/data/模型权重/my folder"));
+            QCOMPARE(segs[4].label, QStringLiteral("R&D"));
+            QCOMPARE(segs[4].fullPath, QStringLiteral("/data/模型权重/my folder/R&D"));
+        }
+
+        // Windows drive root & nested drive path
+        {
+            const auto segs = PathBreadcrumbBar::parseSegments(QStringLiteral("C:"));
+            QCOMPARE(segs.size(), size_t(1));
+            QCOMPARE(segs[0].label, QStringLiteral("C:"));
+            QCOMPARE(segs[0].fullPath, QStringLiteral("C:/"));
+        }
+        {
+            const auto segs = PathBreadcrumbBar::parseSegments(QStringLiteral("C:\\Users\\Alice\\My Projects\\xsync\\"));
+            QCOMPARE(segs.size(), size_t(5));
+            QCOMPARE(segs[0].label, QStringLiteral("C:"));
+            QCOMPARE(segs[0].fullPath, QStringLiteral("C:/"));
+            QCOMPARE(segs[1].label, QStringLiteral("Users"));
+            QCOMPARE(segs[1].fullPath, QStringLiteral("C:/Users"));
+            QCOMPARE(segs[2].label, QStringLiteral("Alice"));
+            QCOMPARE(segs[2].fullPath, QStringLiteral("C:/Users/Alice"));
+            QCOMPARE(segs[3].label, QStringLiteral("My Projects"));
+            QCOMPARE(segs[3].fullPath, QStringLiteral("C:/Users/Alice/My Projects"));
+            QCOMPARE(segs[4].label, QStringLiteral("xsync"));
+            QCOMPARE(segs[4].fullPath, QStringLiteral("C:/Users/Alice/My Projects/xsync"));
+        }
+
+        // Windows UNC path
+        {
+            const auto segs = PathBreadcrumbBar::parseSegments(QStringLiteral("\\\\fileserver\\share\\models\\v1"));
+            QCOMPARE(segs.size(), size_t(3));
+            QCOMPARE(segs[0].label, QStringLiteral("//fileserver/share"));
+            QCOMPARE(segs[0].fullPath, QStringLiteral("//fileserver/share"));
+            QCOMPARE(segs[1].label, QStringLiteral("models"));
+            QCOMPARE(segs[1].fullPath, QStringLiteral("//fileserver/share/models"));
+            QCOMPARE(segs[2].label, QStringLiteral("v1"));
+            QCOMPARE(segs[2].fullPath, QStringLiteral("//fileserver/share/models/v1"));
+        }
     }
 };
 
