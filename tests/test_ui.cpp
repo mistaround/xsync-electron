@@ -1724,6 +1724,7 @@ private slots:
         win.show();
         win.raise();
         win.activateWindow();
+        Q_UNUSED(QTest::qWaitForWindowActive(&win, 1000));
         QCoreApplication::processEvents();
         QTest::qWait(40);
 
@@ -1763,6 +1764,9 @@ private slots:
         QCOMPARE(leftPane->currentPath(), leaf);
 
         // 2. Click level containing '&' ("R&D"): mnemonic escaped as "R&&D", click jumps to lvl2
+        // Navigate to lvl3 first so both "R&D" and "模型" fit even on 1024px-wide displays
+        leftPane->navigateTo(lvl3, false);
+        QCoreApplication::processEvents();
         QToolButton* lvl2Btn = findVisibleSegmentBtn(lvl2);
         QVERIFY2(lvl2Btn != nullptr, "Expected visible segment button for R&D");
         QVERIFY2(lvl2Btn->text().contains(QStringLiteral("R&&D")),
@@ -1770,6 +1774,34 @@ private slots:
         lvl2Btn->click();
         QCoreApplication::processEvents();
         QCOMPARE(leftPane->currentPath(), lvl2);
+
+        // 2b. Verify multi-level direct jump (3 levels up & root) on a wide PathBreadcrumbBar
+        {
+            PathBreadcrumbBar wideBar;
+            wideBar.resize(640, 28);
+            wideBar.show();
+            wideBar.setPath(QStringLiteral("/alpha/R&D/模型/leaf"));
+            QCoreApplication::processEvents();
+            QVERIFY(!wideBar.isOverflowVisible());
+            QSignalSpy activatedSpy(&wideBar, &PathBreadcrumbBar::pathActivated);
+
+            auto clickWideSegment = [&](const QString& targetPath) {
+                for (QToolButton* btn : wideBar.findChildren<QToolButton*>(QStringLiteral("pathSegmentBtn"))) {
+                    if (btn->isVisible() && btn->toolTip() == targetPath) {
+                        btn->click();
+                        return true;
+                    }
+                }
+                return false;
+            };
+            QVERIFY(clickWideSegment(QStringLiteral("/alpha")));
+            QCOMPARE(activatedSpy.count(), 1);
+            QCOMPARE(activatedSpy.at(0).at(0).toString(), QStringLiteral("/alpha"));
+
+            QVERIFY(clickWideSegment(QStringLiteral("/")));
+            QCOMPARE(activatedSpy.count(), 2);
+            QCOMPARE(activatedSpy.at(1).at(0).toString(), QStringLiteral("/"));
+        }
 
         // 3. Deep path + narrow width overflow dropdown ("…") exposes collapsed ancestors & navigates on click
         leftPane->navigateTo(deep, false);
@@ -1812,7 +1844,9 @@ private slots:
         // Restore wide size and return to lvl2 for edit mode tests
         win.resize(1340, 840);
         leftPane->navigateTo(lvl2, false);
+        win.raise();
         win.activateWindow();
+        Q_UNUSED(QTest::qWaitForWindowActive(&win, 1000));
         QCoreApplication::processEvents();
         QTest::qWait(40);
 
