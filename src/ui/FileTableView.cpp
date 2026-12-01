@@ -5,6 +5,7 @@
 #include "ui/FileListModel.h"
 #include "ui/ThemeManager.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QClipboard>
 #include <QDrag>
@@ -285,7 +286,7 @@ void FileTableView::startDrag(Qt::DropActions /*supportedActions*/) {
     // Compact drag badge pixmap (low memory, instant render)
     const QString label = entries.size() == 1
                               ? entries.front().name
-                              : QStringLiteral("%1 items (%2)")
+                              : QCoreApplication::translate("xsync", "%1 items (%2)")
                                     .arg(entries.size())
                                     .arg(endpoint_.label());
     QFontMetrics fm(font());

@@ -5,8 +5,10 @@
 #include "ui/SessionManagerDialog.h"
 
 #include <QMainWindow>
+#include <QPointer>
 #include <functional>
 
+class QCloseEvent;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -40,7 +42,12 @@ public:
     void appendLog(const QString& message);
     void applyTheme(bool dark);
 
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
 private:
+    void saveWorkspace() const;
+    void restoreWorkspace();
     void setupMenus();
     void setupToolbar();
     void setupQuickConnectBar();
@@ -74,7 +81,7 @@ private:
 
     PaneTabWidget* leftTabs_ = nullptr;
     PaneTabWidget* rightTabs_ = nullptr;
-    FilePane* lastActivePane_ = nullptr;
+    QPointer<FilePane> lastActivePane_;
     TransferQueueWidget* queueWidget_ = nullptr;
     QPlainTextEdit* logView_ = nullptr;
 

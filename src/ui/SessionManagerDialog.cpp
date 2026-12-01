@@ -4,6 +4,7 @@
 #include "ui/IconCache.h"
 #include "ui/SessionEditDialog.h"
 
+#include <QCoreApplication>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -18,7 +19,7 @@ namespace xsync {
 
 SessionManagerDialog::SessionManagerDialog(SessionStore* store, QWidget* parent)
     : QDialog(parent), store_(store) {
-    setWindowTitle(QStringLiteral("Session Manager — Registered Remote Machines"));
+    setWindowTitle(QCoreApplication::translate("xsync", "Session Manager — Registered Remote Machines"));
     resize(860, 500);
     setMinimumSize(760, 440);
     setupUi();
@@ -37,15 +38,15 @@ void SessionManagerDialog::setupUi() {
     auto* topBar = new QHBoxLayout();
     topBar->setSpacing(6);
     searchEdit_ = new QLineEdit(this);
-    searchEdit_->setPlaceholderText(QStringLiteral("Search saved hosts by name, IP, user, or group..."));
+    searchEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "Search saved hosts by name, IP, user, or group..."));
     searchEdit_->setClearButtonEnabled(true);
     connect(searchEdit_, &QLineEdit::textChanged, this, &SessionManagerDialog::rebuildTree);
 
-    auto* newBtn = new QPushButton(QStringLiteral("+ Register Host"), this);
+    auto* newBtn = new QPushButton(QCoreApplication::translate("xsync", "+ Register Host"), this);
     newBtn->setMinimumWidth(116);
     connect(newBtn, &QPushButton::clicked, this, &SessionManagerDialog::onNewHost);
 
-    auto* importBtn = new QPushButton(QStringLiteral("Import ~/.ssh/config"), this);
+    auto* importBtn = new QPushButton(QCoreApplication::translate("xsync", "Import ~/.ssh/config"), this);
     importBtn->setMinimumWidth(142);
     connect(importBtn, &QPushButton::clicked, this, &SessionManagerDialog::onImportSshConfig);
 
@@ -56,9 +57,9 @@ void SessionManagerDialog::setupUi() {
 
     // Grouped session tree (uniform 28px rows, non-clipping column widths)
     tree_ = new QTreeWidget(this);
-    tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Host / Address"),
-                            QStringLiteral("Auth"), QStringLiteral("Protocol Policy"),
-                            QStringLiteral("Remote ↔ Remote")});
+    tree_->setHeaderLabels({QCoreApplication::translate("xsync", "Name"), QCoreApplication::translate("xsync", "Host / Address"),
+                            QCoreApplication::translate("xsync", "Auth"), QCoreApplication::translate("xsync", "Protocol Policy"),
+                            QCoreApplication::translate("xsync", "Remote ↔ Remote")});
     tree_->setAlternatingRowColors(true);
     tree_->setUniformRowHeights(true);
     tree_->setRootIsDecorated(true);
@@ -87,23 +88,23 @@ void SessionManagerDialog::setupUi() {
     // Action footer bar (uniform 30px dialog footer tier, single #primaryBtn CTA)
     auto* botBar = new QHBoxLayout();
     botBar->setSpacing(6);
-    editBtn_ = new QPushButton(QStringLiteral("Edit"), this);
+    editBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Edit"), this);
     editBtn_->setProperty("btnSize", QStringLiteral("dialog"));
-    dupBtn_ = new QPushButton(QStringLiteral("Duplicate"), this);
+    dupBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Duplicate"), this);
     dupBtn_->setProperty("btnSize", QStringLiteral("dialog"));
-    delBtn_ = new QPushButton(QStringLiteral("Delete"), this);
+    delBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Delete"), this);
     delBtn_->setProperty("btnSize", QStringLiteral("dialog"));
     delBtn_->setProperty("variant", QStringLiteral("danger"));
 
-    openLeftBtn_ = new QPushButton(QStringLiteral("Open Left"), this);
+    openLeftBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Open Left"), this);
     openLeftBtn_->setProperty("btnSize", QStringLiteral("dialog"));
-    openRightBtn_ = new QPushButton(QStringLiteral("Open Right"), this);
+    openRightBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Open Right"), this);
     openRightBtn_->setObjectName(QStringLiteral("primaryBtn"));
     openRightBtn_->setProperty("variant", QStringLiteral("primary"));
     openRightBtn_->setProperty("btnSize", QStringLiteral("dialog"));
-    openWinBtn_ = new QPushButton(QStringLiteral("New Window"), this);
+    openWinBtn_ = new QPushButton(QCoreApplication::translate("xsync", "New Window"), this);
     openWinBtn_->setProperty("btnSize", QStringLiteral("dialog"));
-    auto* closeBtn = new QPushButton(QStringLiteral("Close"), this);
+    auto* closeBtn = new QPushButton(QCoreApplication::translate("xsync", "Close"), this);
     closeBtn->setProperty("btnSize", QStringLiteral("dialog"));
 
     connect(editBtn_, &QPushButton::clicked, this, &SessionManagerDialog::onEditHost);
@@ -146,7 +147,7 @@ void SessionManagerDialog::rebuildTree() {
         const QString grp = p.group.isEmpty() ? QStringLiteral("Default") : p.group;
         QTreeWidgetItem* grpNode = groupItems.value(grp, nullptr);
         if (!grpNode) {
-            grpNode = new QTreeWidgetItem(tree_, {grp});
+            grpNode = new QTreeWidgetItem(tree_, {grp == QLatin1String("Default") ? tr("Default") : grp});
             grpNode->setIcon(0, IconCache::folderIcon());
             grpNode->setSizeHint(0, QSize(-1, 28));
             QFont f = grpNode->font(0);
@@ -157,7 +158,7 @@ void SessionManagerDialog::rebuildTree() {
 
         auto* item = new QTreeWidgetItem(grpNode, {
             p.displayTitle(),
-            p.displayAddress() + (p.useJumpHost ? QStringLiteral(" (via %1)").arg(p.jumpHost) : QString()),
+            p.displayAddress() + (p.useJumpHost ? QCoreApplication::translate("xsync", " (via %1)").arg(p.jumpHost) : QString()),
             authTypeToString(p.authType),
             protocolPreferenceToString(p.protocolPreference),
             r2rPolicyToString(p.r2rPolicy)
@@ -216,15 +217,15 @@ void SessionManagerDialog::onDuplicateHost() {
     if (!sel.has_value() || !store_) return;
     SessionProfile copy = *sel;
     copy.id = SessionProfile::createNew().id;
-    copy.name = copy.displayTitle() + QStringLiteral(" (Copy)");
+    copy.name = copy.displayTitle() + QCoreApplication::translate("xsync", " (Copy)");
     store_->upsertSession(copy);
 }
 
 void SessionManagerDialog::onDeleteHost() {
     auto sel = selectedProfile();
     if (!sel.has_value() || !store_) return;
-    if (QMessageBox::question(this, QStringLiteral("Delete Host"),
-                              QStringLiteral("Remove registered machine '%1'?").arg(sel->displayTitle()),
+    if (QMessageBox::question(this, QCoreApplication::translate("xsync", "Delete Host"),
+                              QCoreApplication::translate("xsync", "Remove registered machine '%1'?").arg(sel->displayTitle()),
                               QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
         store_->removeSession(sel->id);
     }
@@ -234,15 +235,15 @@ void SessionManagerDialog::onImportSshConfig() {
     if (!store_) return;
     const int count = store_->importFromSshConfig();
     if (count > 0) {
-        QMessageBox::information(this, QStringLiteral("Import Complete"),
-                                 QStringLiteral("Imported %1 hosts from ~/.ssh/config.").arg(count));
+        QMessageBox::information(this, QCoreApplication::translate("xsync", "Import Complete"),
+                                 QCoreApplication::translate("xsync", "Imported %1 hosts from ~/.ssh/config.").arg(count));
     } else {
         const QString custom = QFileDialog::getOpenFileName(
-            this, QStringLiteral("Select SSH Config File"), QDir::homePath());
+            this, QCoreApplication::translate("xsync", "Select SSH Config File"), QDir::homePath());
         if (!custom.isEmpty()) {
             const int c2 = store_->importFromSshConfig(custom);
-            QMessageBox::information(this, QStringLiteral("Import Complete"),
-                                     QStringLiteral("Imported %1 hosts.").arg(c2));
+            QMessageBox::information(this, QCoreApplication::translate("xsync", "Import Complete"),
+                                     QCoreApplication::translate("xsync", "Imported %1 hosts.").arg(c2));
         }
     }
 }

@@ -1,5 +1,6 @@
 #include "core/Types.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <cmath>
 
@@ -69,70 +70,74 @@ QString formatPermissions(uint32_t mode, bool isDir, bool isSymlink) {
     return s;
 }
 
+QString EndpointSpec::label() const {
+    return isLocal() ? QCoreApplication::translate("xsync", "Local") : session.displayTitle();
+}
+
 QString protocolToString(TransferProtocol p) {
     switch (p) {
-        case TransferProtocol::LocalCopy: return QStringLiteral("Local");
+        case TransferProtocol::LocalCopy: return QCoreApplication::translate("xsync", "Local");
         case TransferProtocol::Rsync: return QStringLiteral("rsync");
         case TransferProtocol::Sftp: return QStringLiteral("SFTP");
         case TransferProtocol::Scp: return QStringLiteral("SCP");
-        case TransferProtocol::RemoteDirectRsync: return QStringLiteral("rsync (Direct)");
-        case TransferProtocol::RemoteDirectScp: return QStringLiteral("SCP (Direct)");
-        case TransferProtocol::RemoteRelaySftp: return QStringLiteral("SFTP (Relay)");
-        case TransferProtocol::RemoteRelayScp: return QStringLiteral("SCP (Relay)");
+        case TransferProtocol::RemoteDirectRsync: return QCoreApplication::translate("xsync", "rsync (Direct)");
+        case TransferProtocol::RemoteDirectScp: return QCoreApplication::translate("xsync", "SCP (Direct)");
+        case TransferProtocol::RemoteRelaySftp: return QCoreApplication::translate("xsync", "SFTP (Relay)");
+        case TransferProtocol::RemoteRelayScp: return QCoreApplication::translate("xsync", "SCP (Relay)");
     }
-    return QStringLiteral("Unknown");
+    return QCoreApplication::translate("xsync", "Unknown");
 }
 
 QString protocolPreferenceToString(ProtocolPreference p) {
     switch (p) {
-        case ProtocolPreference::Auto: return QStringLiteral("Auto (rsync → SFTP → SCP)");
-        case ProtocolPreference::Rsync: return QStringLiteral("Prefer rsync");
-        case ProtocolPreference::Sftp: return QStringLiteral("Force SFTP");
-        case ProtocolPreference::Scp: return QStringLiteral("Force SCP");
+        case ProtocolPreference::Auto: return QCoreApplication::translate("xsync", "Auto (By file size)");
+        case ProtocolPreference::Rsync: return QCoreApplication::translate("xsync", "Prefer rsync");
+        case ProtocolPreference::Sftp: return QCoreApplication::translate("xsync", "Force SFTP");
+        case ProtocolPreference::Scp: return QCoreApplication::translate("xsync", "Force SCP");
     }
-    return QStringLiteral("Auto");
+    return QCoreApplication::translate("xsync", "Auto");
 }
 
 QString r2rPolicyToString(RemoteToRemotePolicy p) {
     switch (p) {
-        case RemoteToRemotePolicy::DirectThenRelay: return QStringLiteral("Auto (Direct → Relay)");
-        case RemoteToRemotePolicy::RelayOnly: return QStringLiteral("Local Relay Only");
-        case RemoteToRemotePolicy::DirectOnly: return QStringLiteral("Direct Only");
+        case RemoteToRemotePolicy::DirectThenRelay: return QCoreApplication::translate("xsync", "Auto (Direct → Relay)");
+        case RemoteToRemotePolicy::RelayOnly: return QCoreApplication::translate("xsync", "Local Relay Only");
+        case RemoteToRemotePolicy::DirectOnly: return QCoreApplication::translate("xsync", "Direct Only");
     }
-    return QStringLiteral("Auto");
+    return QCoreApplication::translate("xsync", "Auto");
 }
 
 QString authTypeToString(AuthType a) {
     switch (a) {
-        case AuthType::Password: return QStringLiteral("Password");
-        case AuthType::PrivateKey: return QStringLiteral("Private Key");
-        case AuthType::SshAgent: return QStringLiteral("SSH Agent");
+        case AuthType::Password: return QCoreApplication::translate("xsync", "Password");
+        case AuthType::PrivateKey: return QCoreApplication::translate("xsync", "Private Key");
+        case AuthType::SshAgent: return QCoreApplication::translate("xsync", "SSH Agent");
     }
-    return QStringLiteral("Password");
+    return QCoreApplication::translate("xsync", "Password");
 }
 
 QString transferStatusToString(TransferStatus s) {
     switch (s) {
-        case TransferStatus::Queued: return QStringLiteral("Queued");
-        case TransferStatus::Negotiating: return QStringLiteral("Negotiating");
-        case TransferStatus::Running: return QStringLiteral("Transferring");
-        case TransferStatus::Completed: return QStringLiteral("Completed");
-        case TransferStatus::Failed: return QStringLiteral("Failed");
-        case TransferStatus::Canceled: return QStringLiteral("Canceled");
-        case TransferStatus::Paused: return QStringLiteral("Paused");
-        case TransferStatus::Scanning: return QStringLiteral("Scanning...");
+        case TransferStatus::Queued: return QCoreApplication::translate("xsync", "Queued");
+        case TransferStatus::Negotiating: return QCoreApplication::translate("xsync", "Negotiating");
+        case TransferStatus::Running: return QCoreApplication::translate("xsync", "Transferring");
+        case TransferStatus::Completed: return QCoreApplication::translate("xsync", "Completed");
+        case TransferStatus::Failed: return QCoreApplication::translate("xsync", "Failed");
+        case TransferStatus::Canceled: return QCoreApplication::translate("xsync", "Canceled");
+        case TransferStatus::Paused: return QCoreApplication::translate("xsync", "Paused");
+        case TransferStatus::Scanning: return QCoreApplication::translate("xsync", "Scanning...");
     }
-    return QStringLiteral("Unknown");
+    return QCoreApplication::translate("xsync", "Unknown");
 }
 
 QString directionLabel(const EndpointSpec& src, const EndpointSpec& dst, TransferProtocol proto) {
-    if (src.isLocal() && dst.isLocal()) return QStringLiteral("Local → Local");
-    if (src.isLocal() && dst.isRemote()) return QStringLiteral("Upload (Local → Remote)");
-    if (src.isRemote() && dst.isLocal()) return QStringLiteral("Download (Remote → Local)");
+    if (src.isLocal() && dst.isLocal()) return QCoreApplication::translate("xsync", "Local → Local");
+    if (src.isLocal() && dst.isRemote()) return QCoreApplication::translate("xsync", "Upload (Local → Remote)");
+    if (src.isRemote() && dst.isLocal()) return QCoreApplication::translate("xsync", "Download (Remote → Local)");
     if (proto == TransferProtocol::RemoteDirectRsync || proto == TransferProtocol::RemoteDirectScp) {
-        return QStringLiteral("Remote → Remote (Direct)");
+        return QCoreApplication::translate("xsync", "Remote → Remote (Direct)");
     }
-    return QStringLiteral("Remote → Remote (Relay)");
+    return QCoreApplication::translate("xsync", "Remote → Remote (Relay)");
 }
 
 QString normalizeRemotePath(const QString& path) {

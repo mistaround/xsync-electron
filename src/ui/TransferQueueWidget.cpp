@@ -4,6 +4,7 @@
 #include "ui/IconCache.h"
 #include "ui/ThemeManager.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -185,9 +186,9 @@ QVariant TransferQueueModel::data(const QModelIndex& index, int role) const {
                 case ColItem:
                     return b->itemName;
                 case ColFiles:
-                    if (b->isScanning) return QStringLiteral("Scanning...");
+                    if (b->isScanning) return QCoreApplication::translate("xsync", "Scanning...");
                     if (b->failedFiles > 0) {
-                        return QStringLiteral("%1 / %2 (%3 err)")
+                        return QCoreApplication::translate("xsync", "%1 / %2 (%3 err)")
                             .arg(b->completedFiles).arg(b->totalFiles).arg(b->failedFiles);
                     }
                     return QStringLiteral("%1 / %2").arg(b->completedFiles).arg(b->totalFiles);
@@ -217,13 +218,13 @@ QVariant TransferQueueModel::data(const QModelIndex& index, int role) const {
             }
         }
         if (role == Qt::ToolTipRole) {
-            QString tip = QStringLiteral("Folder: %1\nFrom: %2:%3\nTo: %4:%5\nFiles: %6/%7 completed (%8 failed, %9 paused)")
+            QString tip = QCoreApplication::translate("xsync", "Folder: %1\nFrom: %2:%3\nTo: %4:%5\nFiles: %6/%7 completed (%8 failed, %9 paused)")
                               .arg(b->itemName, b->sourceEndpoint.label(), b->sourcePath,
                                    b->destEndpoint.label(), b->destDir)
                               .arg(b->completedFiles).arg(b->totalFiles)
                               .arg(b->failedFiles).arg(b->pausedFiles);
             if (!b->errorMessage.isEmpty()) {
-                tip += QStringLiteral("\nFirst error: %1").arg(b->errorMessage);
+                tip += QCoreApplication::translate("xsync", "\nFirst error: %1").arg(b->errorMessage);
             }
             return tip;
         }
@@ -254,7 +255,7 @@ QVariant TransferQueueModel::data(const QModelIndex& index, int role) const {
                 case ColItem:
                     return t->relativePath.isEmpty() ? t->itemName : t->relativePath;
                 case ColFiles:
-                    return t->status == TransferStatus::Failed ? QStringLiteral("1 (err)") : QStringLiteral("1");
+                    return t->status == TransferStatus::Failed ? QCoreApplication::translate("xsync", "1 (err)") : QStringLiteral("1");
                 case ColRoute:
                     return QStringLiteral("%1 → %2").arg(t->sourceEndpoint.label(), t->destEndpoint.label());
                 case ColProtocol:
@@ -276,7 +277,7 @@ QVariant TransferQueueModel::data(const QModelIndex& index, int role) const {
                     return formatEta(t->totalBytes - t->transferredBytes, t->speedBytesPerSec);
                 case ColStatus:
                     if (t->status == TransferStatus::Failed && !t->errorMessage.isEmpty()) {
-                        return QStringLiteral("Error: %1").arg(t->errorMessage);
+                        return QCoreApplication::translate("xsync", "Error: %1").arg(t->errorMessage);
                     }
                     return t->statusMessage.isEmpty() ? transferStatusToString(t->status) : t->statusMessage;
                 default:
@@ -284,13 +285,13 @@ QVariant TransferQueueModel::data(const QModelIndex& index, int role) const {
             }
         }
         if (role == Qt::ToolTipRole) {
-            QString tip = QStringLiteral("File: %1\nFrom: %2:%3\nTo: %4:%5\nProtocol: %6\nStatus: %7")
+            QString tip = QCoreApplication::translate("xsync", "File: %1\nFrom: %2:%3\nTo: %4:%5\nProtocol: %6\nStatus: %7")
                               .arg(t->itemName, t->sourceEndpoint.label(), t->sourcePath,
                                    t->destEndpoint.label(), t->destDir,
                                    protocolToString(t->activeProtocol),
                                    transferStatusToString(t->status));
             if (!t->errorMessage.isEmpty()) {
-                tip += QStringLiteral("\nError Details: %1").arg(t->errorMessage);
+                tip += QCoreApplication::translate("xsync", "\nError Details: %1").arg(t->errorMessage);
             }
             return tip;
         }
@@ -302,15 +303,15 @@ QVariant TransferQueueModel::data(const QModelIndex& index, int role) const {
 QVariant TransferQueueModel::headerData(int section, Qt::Orientation orientation, int role) const {
     if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return {};
     switch (section) {
-        case ColItem: return QStringLiteral("Item / File");
-        case ColFiles: return QStringLiteral("Files");
-        case ColRoute: return QStringLiteral("Route");
-        case ColProtocol: return QStringLiteral("Protocol");
-        case ColProgress: return QStringLiteral("Progress");
-        case ColSize: return QStringLiteral("Size");
-        case ColSpeed: return QStringLiteral("Speed");
+        case ColItem: return QCoreApplication::translate("xsync", "Item / File");
+        case ColFiles: return QCoreApplication::translate("xsync", "Files");
+        case ColRoute: return QCoreApplication::translate("xsync", "Route");
+        case ColProtocol: return QCoreApplication::translate("xsync", "Protocol");
+        case ColProgress: return QCoreApplication::translate("xsync", "Progress");
+        case ColSize: return QCoreApplication::translate("xsync", "Size");
+        case ColSpeed: return QCoreApplication::translate("xsync", "Speed");
         case ColEta: return QStringLiteral("ETA");
-        case ColStatus: return QStringLiteral("Status / Error");
+        case ColStatus: return QCoreApplication::translate("xsync", "Status / Error");
         default: return {};
     }
 }
@@ -499,8 +500,8 @@ void ProgressBarDelegate::paint(QPainter* painter,
     }
 
     const QString label = (st == TransferStatus::Scanning)
-                              ? QStringLiteral("Scan")
-                              : (st == TransferStatus::Paused ? QStringLiteral("%1% (Paused)").arg(pct)
+                              ? QCoreApplication::translate("xsync", "Scan")
+                              : (st == TransferStatus::Paused ? QCoreApplication::translate("xsync", "%1% (Paused)").arg(pct)
                                                               : QStringLiteral("%1%").arg(pct));
 
     // Crisp contrast on both unfilled track and filled bar in Dark AND Light modes
@@ -528,45 +529,45 @@ TransferQueueWidget::TransferQueueWidget(TransferManager* manager, QWidget* pare
     bar->setContentsMargins(8, 6, 8, 6);
     bar->setSpacing(6);
 
-    pauseSelBtn_ = new QPushButton(QStringLiteral("Pause"), this);
+    pauseSelBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Pause"), this);
     pauseSelBtn_->setMinimumWidth(72);
-    pauseSelBtn_->setToolTip(QStringLiteral("Pause selected files or folder"));
+    pauseSelBtn_->setToolTip(QCoreApplication::translate("xsync", "Pause selected files or folder"));
     connect(pauseSelBtn_, &QPushButton::clicked, this, &TransferQueueWidget::pauseSelected);
 
-    resumeSelBtn_ = new QPushButton(QStringLiteral("Resume"), this);
+    resumeSelBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Resume"), this);
     resumeSelBtn_->setMinimumWidth(72);
-    resumeSelBtn_->setToolTip(QStringLiteral("Resume selected paused files or folder"));
+    resumeSelBtn_->setToolTip(QCoreApplication::translate("xsync", "Resume selected paused files or folder"));
     connect(resumeSelBtn_, &QPushButton::clicked, this, &TransferQueueWidget::resumeSelected);
 
-    removeSelBtn_ = new QPushButton(QStringLiteral("Delete"), this);
+    removeSelBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Delete"), this);
     removeSelBtn_->setProperty("variant", QStringLiteral("danger"));
     removeSelBtn_->setMinimumWidth(72);
-    removeSelBtn_->setToolTip(QStringLiteral("Cancel & remove selected files or folder from queue (Del)"));
+    removeSelBtn_->setToolTip(QCoreApplication::translate("xsync", "Cancel & remove selected files or folder from queue (Del)"));
     connect(removeSelBtn_, &QPushButton::clicked, this, &TransferQueueWidget::removeSelected);
 
     auto* divider = new QFrame(this);
     divider->setObjectName(QStringLiteral("toolbarDivider"));
     divider->setFixedSize(1, 18);
 
-    auto* retryBtn = new QPushButton(QStringLiteral("Retry Failed"), this);
+    auto* retryBtn = new QPushButton(QCoreApplication::translate("xsync", "Retry Failed"), this);
     retryBtn->setMinimumWidth(88);
-    retryBtn->setToolTip(QStringLiteral("Retry selected failed items (or all failed items)"));
+    retryBtn->setToolTip(QCoreApplication::translate("xsync", "Retry selected failed items (or all failed items)"));
     connect(retryBtn, &QPushButton::clicked, this, &TransferQueueWidget::retrySelectedOrFailed);
 
-    auto* clearBtn = new QPushButton(QStringLiteral("Clear Done"), this);
+    auto* clearBtn = new QPushButton(QCoreApplication::translate("xsync", "Clear Done"), this);
     clearBtn->setMinimumWidth(84);
     connect(clearBtn, &QPushButton::clicked, this, [this]() {
         if (manager_) manager_->clearFinished();
     });
 
-    pauseAllBtn_ = new QPushButton(QStringLiteral("Pause All"), this);
+    pauseAllBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Pause All"), this);
     pauseAllBtn_->setObjectName(QStringLiteral("pauseAllBtn"));
     pauseAllBtn_->setMinimumWidth(108);
     connect(pauseAllBtn_, &QPushButton::clicked, this, [this]() {
         if (!manager_) return;
         const bool next = !manager_->isPaused();
         manager_->setPaused(next);
-        pauseAllBtn_->setText(next ? QStringLiteral("Resume All") : QStringLiteral("Pause All"));
+        pauseAllBtn_->setText(next ? QCoreApplication::translate("xsync", "Resume All") : QCoreApplication::translate("xsync", "Pause All"));
         pauseAllBtn_->setProperty("active", next);
         pauseAllBtn_->style()->unpolish(pauseAllBtn_);
         pauseAllBtn_->style()->polish(pauseAllBtn_);
@@ -575,10 +576,10 @@ TransferQueueWidget::TransferQueueWidget(TransferManager* manager, QWidget* pare
 
     filterCombo_ = new QComboBox(this);
     filterCombo_->setObjectName(QStringLiteral("queueFilterCombo"));
-    filterCombo_->addItem(QStringLiteral("Show: All"), static_cast<int>(TransferQueueFilterProxy::FilterAll));
-    filterCombo_->addItem(QStringLiteral("Show: Active"), static_cast<int>(TransferQueueFilterProxy::FilterActive));
-    filterCombo_->addItem(QStringLiteral("Show: Paused"), static_cast<int>(TransferQueueFilterProxy::FilterPaused));
-    filterCombo_->addItem(QStringLiteral("Show: Failed Only"), static_cast<int>(TransferQueueFilterProxy::FilterFailed));
+    filterCombo_->addItem(QCoreApplication::translate("xsync", "Show: All"), static_cast<int>(TransferQueueFilterProxy::FilterAll));
+    filterCombo_->addItem(QCoreApplication::translate("xsync", "Show: Active"), static_cast<int>(TransferQueueFilterProxy::FilterActive));
+    filterCombo_->addItem(QCoreApplication::translate("xsync", "Show: Paused"), static_cast<int>(TransferQueueFilterProxy::FilterPaused));
+    filterCombo_->addItem(QCoreApplication::translate("xsync", "Show: Failed Only"), static_cast<int>(TransferQueueFilterProxy::FilterFailed));
     filterCombo_->ensurePolished();
     {
         int maxAdv = 0;
@@ -594,10 +595,10 @@ TransferQueueWidget::TransferQueueWidget(TransferManager* manager, QWidget* pare
     concurSpin_->setObjectName(QStringLiteral("queueConcurSpin"));
     concurSpin_->setRange(1, 8);
     concurSpin_->setValue(manager_ ? manager_->maxConcurrent() : 3);
-    concurSpin_->setPrefix(QStringLiteral("Workers: "));
+    concurSpin_->setPrefix(QCoreApplication::translate("xsync", "Workers: "));
     concurSpin_->ensurePolished();
     concurSpin_->setMinimumWidth(
-        std::max(120, concurSpin_->fontMetrics().horizontalAdvance(QStringLiteral("Workers: 8")) + 44));
+        std::max(120, concurSpin_->fontMetrics().horizontalAdvance(QCoreApplication::translate("xsync", "Workers: 8")) + 44));
     connect(concurSpin_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int n) {
         if (manager_) manager_->setMaxConcurrent(n);
     });
@@ -778,9 +779,9 @@ void TransferQueueWidget::showErrorDetails(const QModelIndex& proxyIdx) {
                                         t->destEndpoint.label(), t->destDir,
                                         protocolToString(t->activeProtocol),
                                         t->errorMessage.isEmpty() ? t->statusMessage : t->errorMessage);
-        QMessageBox box(QMessageBox::Warning, QStringLiteral("File Transfer Error"), detail,
+        QMessageBox box(QMessageBox::Warning, QCoreApplication::translate("xsync", "File Transfer Error"), detail,
                         QMessageBox::Ok, this);
-        QPushButton* copyBtn = box.addButton(QStringLiteral("Copy Error"), QMessageBox::ActionRole);
+        QPushButton* copyBtn = box.addButton(QCoreApplication::translate("xsync", "Copy Error"), QMessageBox::ActionRole);
         box.exec();
         if (box.clickedButton() == copyBtn) {
             QApplication::clipboard()->setText(detail);
@@ -789,7 +790,7 @@ void TransferQueueWidget::showErrorDetails(const QModelIndex& proxyIdx) {
         if (b->failedFiles > 0) {
             view_->expand(proxyIdx);
         } else if (!b->errorMessage.isEmpty()) {
-            QMessageBox::warning(this, QStringLiteral("Directory Transfer Error"), b->errorMessage);
+            QMessageBox::warning(this, QCoreApplication::translate("xsync", "Directory Transfer Error"), b->errorMessage);
         }
     }
 }
@@ -800,22 +801,22 @@ void TransferQueueWidget::showContextMenu(const QPoint& pos) {
     const bool hasSel = !sel.batchIds.empty() || !sel.taskIds.empty();
 
     if (hasSel) {
-        menu.addAction(QStringLiteral("Pause Selected"), this, &TransferQueueWidget::pauseSelected);
-        menu.addAction(QStringLiteral("Resume Selected"), this, &TransferQueueWidget::resumeSelected);
-        menu.addAction(QStringLiteral("Retry Failed Selected"), this, &TransferQueueWidget::retrySelectedOrFailed);
-        menu.addAction(QStringLiteral("Cancel Selected"), this, &TransferQueueWidget::cancelSelected);
+        menu.addAction(QCoreApplication::translate("xsync", "Pause Selected"), this, &TransferQueueWidget::pauseSelected);
+        menu.addAction(QCoreApplication::translate("xsync", "Resume Selected"), this, &TransferQueueWidget::resumeSelected);
+        menu.addAction(QCoreApplication::translate("xsync", "Retry Failed Selected"), this, &TransferQueueWidget::retrySelectedOrFailed);
+        menu.addAction(QCoreApplication::translate("xsync", "Cancel Selected"), this, &TransferQueueWidget::cancelSelected);
         menu.addSeparator();
-        menu.addAction(QStringLiteral("Remove / Delete from Queue\tDel"), this, &TransferQueueWidget::removeSelected);
+        menu.addAction(QCoreApplication::translate("xsync", "Remove / Delete from Queue\tDel"), this, &TransferQueueWidget::removeSelected);
 
         const QModelIndex idx = view_->indexAt(pos);
         if (idx.isValid()) {
             const QString errTxt = idx.data(TransferQueueModel::RoleErrorText).toString();
             if (!errTxt.isEmpty()) {
                 menu.addSeparator();
-                menu.addAction(QStringLiteral("View Error Details..."), this, [this, idx]() {
+                menu.addAction(QCoreApplication::translate("xsync", "View Error Details..."), this, [this, idx]() {
                     showErrorDetails(idx);
                 });
-                menu.addAction(QStringLiteral("Copy Error Message"), this, [errTxt]() {
+                menu.addAction(QCoreApplication::translate("xsync", "Copy Error Message"), this, [errTxt]() {
                     QApplication::clipboard()->setText(errTxt);
                 });
             }
@@ -823,13 +824,13 @@ void TransferQueueWidget::showContextMenu(const QPoint& pos) {
         menu.addSeparator();
     }
 
-    menu.addAction(QStringLiteral("Expand All Folders"), view_, &QTreeView::expandAll);
-    menu.addAction(QStringLiteral("Collapse All Folders"), view_, &QTreeView::collapseAll);
+    menu.addAction(QCoreApplication::translate("xsync", "Expand All Folders"), view_, &QTreeView::expandAll);
+    menu.addAction(QCoreApplication::translate("xsync", "Collapse All Folders"), view_, &QTreeView::collapseAll);
     menu.addSeparator();
-    menu.addAction(QStringLiteral("Retry All Failed"), this, [this]() {
+    menu.addAction(QCoreApplication::translate("xsync", "Retry All Failed"), this, [this]() {
         if (manager_) manager_->retryAllFailed();
     });
-    menu.addAction(QStringLiteral("Clear Completed"), this, [this]() {
+    menu.addAction(QCoreApplication::translate("xsync", "Clear Completed"), this, [this]() {
         if (manager_) manager_->clearFinished();
     });
 

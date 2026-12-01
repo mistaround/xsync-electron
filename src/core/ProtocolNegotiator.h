@@ -33,7 +33,8 @@ public:
                                      const EndpointCapabilities& srcCaps,
                                      const EndpointCapabilities& dstCaps,
                                      ProtocolPreference pref,
-                                     RemoteToRemotePolicy r2rPolicy);
+                                     RemoteToRemotePolicy r2rPolicy,
+                                     uint64_t fileBytes = 0);
 
     // Finds local OpenSSH executable path (used by rsync -e "ssh ...")
     static QString findLocalSshExecutable();

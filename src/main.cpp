@@ -7,9 +7,13 @@
 
 #include <QApplication>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPixmap>
 #include <QSettings>
 #include <QTimer>
+#include <QTranslator>
+#include <cstring>
 #include <cstdio>
 
 #ifdef _WIN32
@@ -17,6 +21,30 @@
 #endif
 
 namespace {
+
+class ChineseTranslator final : public QTranslator {
+public:
+    ChineseTranslator() {
+        QFile catalog(QStringLiteral(":/i18n/zh_CN.json"));
+        if (catalog.open(QIODevice::ReadOnly)) {
+            messages_ = QJsonDocument::fromJson(catalog.readAll()).object();
+        }
+    }
+
+    bool isEmpty() const override { return messages_.isEmpty(); }
+
+    QString translate(const char* context, const char* text, const char*, int) const override {
+        if (std::strcmp(context, "xsync") == 0 || std::strncmp(context, "xsync::", 7) == 0 ||
+            std::strcmp(context, "QPlatformTheme") == 0 ||
+            std::strcmp(context, "QDialogButtonBox") == 0) {
+            return messages_.value(QString::fromUtf8(text)).toString();
+        }
+        return {};
+    }
+
+private:
+    QJsonObject messages_;
+};
 
 // Built-in one-shot SSH_ASKPASS responder for rsync password authentication.
 // Executes BEFORE QApplication initializes (< 1 ms, zero GUI overhead) and
@@ -80,6 +108,10 @@ int main(int argc, char* argv[]) {
 
     // Apply saved theme (Dark by default)
     QSettings settings(QStringLiteral("xsync"), QStringLiteral("xsync"));
+    ChineseTranslator chinese;
+    if (settings.value(QStringLiteral("ui/language")).toString() == QLatin1String("zh_CN")) {
+        app.installTranslator(&chinese);
+    }
     const bool dark = settings.value(QStringLiteral("ui/darkTheme"), true).toBool();
     xsync::ThemeManager::applyTheme(dark);
 

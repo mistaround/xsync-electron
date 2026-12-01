@@ -14,7 +14,7 @@ option(XSYNC_BUILD_TESTS "Build xsync unit and stability tests" ON)
 # ---------------------------------------------------------------------------
 # Qt 6 (Core, Gui, Widgets, Network, Svg)
 # ---------------------------------------------------------------------------
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Svg)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Svg Concurrent)
 if(XSYNC_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
 endif()
@@ -142,7 +142,12 @@ target_link_libraries(xsync_ui PUBLIC
     Qt6::Gui
     Qt6::Widgets
     Qt6::Svg
+    Qt6::Concurrent
 )
+
+if(WIN32)
+    target_link_libraries(xsync_ui PRIVATE shell32)
+endif()
 
 if(MSVC)
     target_compile_options(xsync_ui PRIVATE /W3 /utf-8)

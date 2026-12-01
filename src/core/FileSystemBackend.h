@@ -20,7 +20,8 @@ public:
 
     static bool listDirectory(const QString& dirPath,
                               std::vector<FileEntry>& outEntries,
-                              QString& errorOut);
+                              QString& errorOut,
+                              const std::atomic<bool>* cancelFlag = nullptr);
     static bool mkdir(const QString& dirPath, QString& errorOut);
     static bool renamePath(const QString& oldPath, const QString& newPath, QString& errorOut);
     static bool removePath(const QString& path, QString& errorOut);
