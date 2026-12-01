@@ -186,7 +186,7 @@ NegotiationPlan ProtocolNegotiator::negotiate(const EndpointSpec& src,
                                               const EndpointCapabilities& srcCaps,
                                               const EndpointCapabilities& dstCaps,
                                               ProtocolPreference pref,
-                                              RemoteToRemotePolicy r2rPolicy) {
+                                              RemoteToRemotePolicy r2rPolicy, uint64_t fileBytes) {
     NegotiationPlan plan;
 
     // Case 1: Local <-> Local
@@ -219,6 +219,15 @@ NegotiationPlan ProtocolNegotiator::negotiate(const EndpointSpec& src,
             plan.primary = TransferProtocol::Scp;
             if (remoteCaps.hasSftp) plan.fallbacks = {TransferProtocol::Sftp};
             plan.reason = QStringLiteral("User selected SCP");
+            return plan;
+        }
+
+        constexpr uint64_t smallFileLimit = 32 * 1024 * 1024;
+        if (pref == ProtocolPreference::Auto && bothHaveRsync && remoteCaps.hasSftp &&
+            fileBytes > 0 && fileBytes < smallFileLimit) {
+            plan.primary = TransferProtocol::Sftp;
+            plan.fallbacks = {TransferProtocol::Rsync, TransferProtocol::Scp};
+            plan.reason = QStringLiteral("Small file: reuse the SFTP connection");
             return plan;
         }
 

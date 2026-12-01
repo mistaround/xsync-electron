@@ -417,9 +417,11 @@ private:
             FilePane* leftPane = win->leftTabs()->currentFilePane();
             QVERIFY(leftPane != nullptr);
             leftPane->navigateTo(workDir, true);
+            QTRY_COMPARE(leftPane->currentPath(), workDir);
             FilePane* rightLocalPane = win->rightTabs()->currentFilePane();
             QVERIFY(rightLocalPane != nullptr);
             rightLocalPane->navigateTo(workDir, false);
+            QTRY_COMPARE(rightLocalPane->currentPath(), workDir);
             QCoreApplication::processEvents();
             QTest::qWait(30);
 
@@ -1155,6 +1157,57 @@ private slots:
         sshInit_.reset();
     }
 
+    void testRestoreWorkspaceAndLatestLocalNavigation() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QDir root(tmp.path());
+        QVERIFY(root.mkdir(QStringLiteral("first")));
+        QVERIFY(root.mkdir(QStringLiteral("second")));
+        const QString first = root.filePath(QStringLiteral("first"));
+        const QString second = root.filePath(QStringLiteral("second"));
+
+        SessionStore store(root.filePath(QStringLiteral("sessions.json")));
+        auto profile = SessionProfile::createNew();
+        profile.name = QStringLiteral("Saved session");
+        profile.host = QStringLiteral("127.0.0.1");
+        profile.username = QStringLiteral("test");
+        profile.port = 1;
+        store.upsertSession(profile);
+
+        {
+            MainWindow win(&store, nullptr, {});
+            win.setAttribute(Qt::WA_DeleteOnClose, false);
+            win.show();
+            auto* pane = win.leftTabs()->currentFilePane();
+            pane->navigateTo(first, false);
+            pane->navigateTo(second, false);
+            QTRY_COMPARE(pane->currentPath(), second);
+            win.rightTabs()->openRemoteTab(profile, QStringLiteral("/saved/path"));
+            QVERIFY(win.close());
+            QVERIFY(root.exists(QStringLiteral("workspace.ini")));
+        }
+
+        MainWindow win(&store, nullptr, {});
+        win.setAttribute(Qt::WA_DeleteOnClose, false);
+        QAction* restore = nullptr;
+        for (QAction* action : win.menuBar()->actions().first()->menu()->actions()) {
+            if (action->text() == QLatin1String("Restore Last Workspace")) restore = action;
+        }
+        QVERIFY(restore);
+        restore->trigger();
+        QTRY_COMPARE(win.leftTabs()->currentFilePane()->currentPath(), second);
+        const auto* remote = win.rightTabs()->currentFilePane();
+        QVERIFY(remote->endpoint().isRemote());
+        QCOMPARE(remote->endpoint().session.id, profile.id);
+        QCOMPARE(remote->workspacePath(), QStringLiteral("/saved/path"));
+
+        const int leftCount = win.leftTabs()->count();
+        const int rightCount = win.rightTabs()->count();
+        restore->trigger();
+        QCOMPARE(win.leftTabs()->count(), leftCount);
+        QCOMPARE(win.rightTabs()->count(), rightCount);
+    }
+
     void testDragTabsBetweenPanes() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
@@ -1171,6 +1224,7 @@ private slots:
         auto* localTable = local->findChild<FileTableView*>();
         QVERIFY(localTable);
         auto* originalModel = localTable->model();
+        QTRY_COMPARE(local->currentPath(), tmp.path());
         const QString localPath = local->currentPath();
 
         SessionProfile profile = SessionProfile::createNew();
@@ -1734,7 +1788,7 @@ private slots:
 
         leftPane->navigateTo(leaf, false);
         QCoreApplication::processEvents();
-        QCOMPARE(leftPane->currentPath(), leaf);
+        QTRY_COMPARE(leftPane->currentPath(), leaf);
 
         auto* pathBar = leftPane->findChild<PathBreadcrumbBar*>();
         QVERIFY(pathBar != nullptr);
@@ -1755,17 +1809,18 @@ private slots:
         QVERIFY2(lvl3Btn != nullptr, "Expected visible segment button for lvl3");
         lvl3Btn->click();
         QCoreApplication::processEvents();
-        QCOMPARE(leftPane->currentPath(), lvl3);
+        QTRY_COMPARE(leftPane->currentPath(), lvl3);
         QCOMPARE(pathBar->path(), lvl3);
 
         // Verify Back returns to leaf
         leftPane->goBack();
         QCoreApplication::processEvents();
-        QCOMPARE(leftPane->currentPath(), leaf);
+        QTRY_COMPARE(leftPane->currentPath(), leaf);
 
         // 2. Click level containing '&' ("R&D"): mnemonic escaped as "R&&D", click jumps to lvl2
         // Navigate to lvl3 first so both "R&D" and "模型" fit even on 1024px-wide displays
         leftPane->navigateTo(lvl3, false);
+        QTRY_COMPARE(leftPane->currentPath(), lvl3);
         QCoreApplication::processEvents();
         QToolButton* lvl2Btn = findVisibleSegmentBtn(lvl2);
         QVERIFY2(lvl2Btn != nullptr, "Expected visible segment button for R&D");
@@ -1773,7 +1828,7 @@ private slots:
                  qPrintable(QStringLiteral("Expected escaped mnemonic in '%1'").arg(lvl2Btn->text())));
         lvl2Btn->click();
         QCoreApplication::processEvents();
-        QCOMPARE(leftPane->currentPath(), lvl2);
+        QTRY_COMPARE(leftPane->currentPath(), lvl2);
 
         // 2b. Verify multi-level direct jump (3 levels up & root) on a wide PathBreadcrumbBar
         {
@@ -1805,6 +1860,7 @@ private slots:
 
         // 3. Deep path + narrow width overflow dropdown ("…") exposes collapsed ancestors & navigates on click
         leftPane->navigateTo(deep, false);
+        QTRY_COMPARE(leftPane->currentPath(), deep);
         win.resize(1024, 768);
         QCoreApplication::processEvents();
         QTest::qWait(40);
@@ -1839,11 +1895,12 @@ private slots:
         ovMenu->hide();
         chosenAct->trigger();
         QCoreApplication::processEvents();
-        QCOMPARE(leftPane->currentPath(), expectedTarget);
+        QTRY_COMPARE(leftPane->currentPath(), expectedTarget);
 
         // Restore wide size and return to lvl2 for edit mode tests
         win.resize(1340, 840);
         leftPane->navigateTo(lvl2, false);
+        QTRY_COMPARE(leftPane->currentPath(), lvl2);
         win.raise();
         win.activateWindow();
         Q_UNUSED(QTest::qWaitForWindowActive(&win, 1000));
@@ -1866,7 +1923,7 @@ private slots:
         QTest::keyClick(pathBar->lineEdit(), Qt::Key_Escape);
         QCoreApplication::processEvents();
         QVERIFY(!pathBar->isEditing());
-        QCOMPARE(leftPane->currentPath(), lvl2);
+        QTRY_COMPARE(leftPane->currentPath(), lvl2);
         QCOMPARE(pathBar->lineEdit()->text(), lvl2);
 
         // 5. focusPathBar() + typing path + Enter navigates & exits edit mode
@@ -1877,7 +1934,7 @@ private slots:
         QTest::keyClick(pathBar->lineEdit(), Qt::Key_Return);
         QCoreApplication::processEvents();
         QVERIFY(!pathBar->isEditing());
-        QCOMPARE(leftPane->currentPath(), lvl3);
+        QTRY_COMPARE(leftPane->currentPath(), lvl3);
         QCOMPARE(pathBar->path(), lvl3);
 
         // 6. FocusOut exits edit mode and reverts unsaved edits
@@ -1892,6 +1949,7 @@ private slots:
 
         // 7. Clicking a breadcrumb in right pane activates rightPane
         rightPane->navigateTo(lvl3, false);
+        QTRY_COMPARE(rightPane->currentPath(), lvl3);
         QCoreApplication::processEvents();
         QSignalSpy rightActivatedSpy(rightPane, &FilePane::paneActivated);
         auto* rightPathBar = rightPane->findChild<PathBreadcrumbBar*>();
@@ -1906,7 +1964,7 @@ private slots:
         QVERIFY(rightLvl2Btn != nullptr);
         rightLvl2Btn->click();
         QCoreApplication::processEvents();
-        QCOMPARE(rightPane->currentPath(), lvl2);
+        QTRY_COMPARE(rightPane->currentPath(), lvl2);
         QVERIFY(rightActivatedSpy.count() >= 1);
 
         win.close();

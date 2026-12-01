@@ -901,15 +901,15 @@ bool SshClient::listDirectory(const QString& remotePath,
         SftpHandleGuard guard{dir};
 
         char nameBuf[1024];
-        char longBuf[1024];
-        LIBSSH2_SFTP_ATTRIBUTES attrs{};
+        const QString pathPrefix = normPath.endsWith(QLatin1Char('/')) ? normPath : normPath + QLatin1Char('/');
         while (true) {
             if (isCanceled(cancelFlag)) {
                 errorOut = QStringLiteral("Canceled");
                 return false;
             }
+            LIBSSH2_SFTP_ATTRIBUTES attrs{};
             int rc = libssh2_sftp_readdir_ex(dir, nameBuf, sizeof(nameBuf) - 1,
-                                             longBuf, sizeof(longBuf) - 1, &attrs);
+                                             nullptr, 0, &attrs);
             if (rc == LIBSSH2_ERROR_EAGAIN) {
                 waitSocket(100, cancelFlag);
                 continue;
@@ -925,7 +925,7 @@ bool SshClient::listDirectory(const QString& remotePath,
 
             FileEntry e;
             e.name = name;
-            e.fullPath = joinRemotePath(normPath, name);
+            e.fullPath = pathPrefix + name;
             if (attrs.flags & LIBSSH2_SFTP_ATTR_SIZE) e.size = attrs.filesize;
             if (attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) e.modifiedEpoch = static_cast<int64_t>(attrs.mtime);
             if (attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) {

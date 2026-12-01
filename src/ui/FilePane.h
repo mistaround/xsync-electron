@@ -44,6 +44,7 @@ public:
     QString paneId() const { return paneId_; }
     const EndpointSpec& endpoint() const { return endpoint_; }
     QString currentPath() const { return currentPath_; }
+    QString workspacePath() const { return currentPath_.isEmpty() ? initialPath_ : currentPath_; }
     bool isConnected() const { return connected_; }
     EndpointCapabilities capabilities() const { return capabilities_; }
     std::vector<FileEntry> selectedEntries() const;
@@ -99,6 +100,8 @@ private:
     void populateBookmarksMenu();
     void updateFooterSummary();
     void showContextMenu(const QPoint& pos);
+    void openFile(const FileEntry& entry, bool chooseApplication);
+    void launchFile(const QString& path, bool chooseApplication);
     void onRowDoubleClicked(const QModelIndex& proxyIdx);
     void applyDirectoryEntries(const QString& path, std::vector<FileEntry> entries);
 
@@ -109,10 +112,12 @@ private:
     EndpointCapabilities capabilities_;
 
     QString currentPath_;
+    QString initialPath_;
     QString homePath_;
     std::vector<QString> history_;
     bool connected_ = false;
     bool busy_ = false;
+    std::shared_ptr<std::atomic<bool>> localListingCancel_;
 
     // UI widgets
     QLabel* hostIconLabel_ = nullptr;

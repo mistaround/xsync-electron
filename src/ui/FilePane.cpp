@@ -11,11 +11,18 @@
 #include "ui/PathBreadcrumbBar.h"
 #include "ui/ThemeManager.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
 #include <QEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QtConcurrentRun>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -26,6 +33,7 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QResizeEvent>
+#include <QRegularExpression>
 #include <QShortcut>
 #include <QStyle>
 #include <QToolButton>
@@ -33,6 +41,11 @@
 #include <QUuid>
 #include <QVBoxLayout>
 #include <algorithm>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <shlobj.h>
+#endif
 
 namespace xsync {
 
@@ -99,7 +112,8 @@ FilePane::FilePane(const EndpointSpec& endpoint,
       paneId_(QUuid::createUuid().toString(QUuid::WithoutBraces)),
       endpoint_(endpoint),
       transferMgr_(transferMgr),
-      sessionStore_(sessionStore) {
+      sessionStore_(sessionStore),
+      initialPath_(initialPath) {
     setupUi();
 
     if (sessionStore_) {
@@ -117,18 +131,20 @@ FilePane::FilePane(const EndpointSpec& endpoint,
         capBadgeLabel_->setText(capabilities_.summaryBadge());
         homePath_ = LocalFileSystem::defaultHomePath();
         const QString startDir = initialPath.isEmpty() ? homePath_ : LocalFileSystem::normalizePath(initialPath);
-        updateHeaderUi(QStringLiteral("Ready"));
+        initialPath_ = startDir;
+        updateHeaderUi(QCoreApplication::translate("xsync", "Ready"));
         navigateTo(startDir, false);
     } else {
         homePath_ = endpoint_.session.defaultRemotePath.trimmed();
         if (!initialPath.isEmpty()) homePath_ = initialPath;
-        updateHeaderUi(QStringLiteral("Connecting..."));
+        updateHeaderUi(QCoreApplication::translate("xsync", "Connecting..."));
         startRemoteWorker();
         reconnect();
     }
 }
 
 FilePane::~FilePane() {
+    if (localListingCancel_) localListingCancel_->store(true);
     stopRemoteWorker();
 }
 
@@ -152,7 +168,7 @@ void FilePane::setupUi() {
         (endpoint_.isLocal() ? IconCache::computerIcon() : IconCache::serverIcon()).pixmap(16, 16));
 
     const QString fullTitle = endpoint_.isLocal()
-                                  ? QStringLiteral("Local Computer")
+                                  ? QCoreApplication::translate("xsync", "Local Computer")
                                   : QStringLiteral("%1 (%2)").arg(endpoint_.session.displayTitle(),
                                                                   endpoint_.session.displayAddress());
     hostTitleLabel_ = new ElidedLabel(fullTitle, headerFrame);
@@ -165,7 +181,7 @@ void FilePane::setupUi() {
 
     capBadgeLabel_ = new QLabel(QStringLiteral("Probing..."), headerFrame);
     capBadgeLabel_->setObjectName(QStringLiteral("capBadge"));
-    capBadgeLabel_->setToolTip(QStringLiteral("Detected transfer protocols on this endpoint"));
+    capBadgeLabel_->setToolTip(QCoreApplication::translate("xsync", "Detected transfer protocols on this endpoint"));
 
     statusLabel_ = new QLabel(headerFrame);
     ThemeManager::setStatus(statusLabel_, "muted");
@@ -176,7 +192,7 @@ void FilePane::setupUi() {
     reconnectBtn_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     reconnectBtn_->setIcon(IconCache::refreshIcon());
     reconnectBtn_->setIconSize(QSize(13, 13));
-    reconnectBtn_->setText(QStringLiteral("Reconnect"));
+    reconnectBtn_->setText(QCoreApplication::translate("xsync", "Reconnect"));
     reconnectBtn_->setVisible(endpoint_.isRemote());
     connect(reconnectBtn_, &QToolButton::clicked, this, &FilePane::reconnect);
 
@@ -207,22 +223,22 @@ void FilePane::setupUi() {
 
     backBtn_ = new QToolButton(navBar);
     configureIconBtn(backBtn_, QStringLiteral("backBtn"), IconCache::arrowLeftIcon(),
-                     QStringLiteral("Back (Alt+Left)"));
+                     QCoreApplication::translate("xsync", "Back (Alt+Left)"));
     backBtn_->setEnabled(false);
     connect(backBtn_, &QToolButton::clicked, this, &FilePane::goBack);
 
     upBtn_ = new QToolButton(navBar);
     configureIconBtn(upBtn_, QStringLiteral("upBtn"), IconCache::arrowUpIcon(),
-                     QStringLiteral("Parent Directory (Backspace)"));
+                     QCoreApplication::translate("xsync", "Parent Directory (Backspace)"));
     connect(upBtn_, &QToolButton::clicked, this, &FilePane::goUp);
 
     homeBtn_ = new QToolButton(navBar);
     configureIconBtn(homeBtn_, QStringLiteral("homeBtn"), IconCache::homeIcon(),
-                     QStringLiteral("Home Directory"));
+                     QCoreApplication::translate("xsync", "Home Directory"));
     connect(homeBtn_, &QToolButton::clicked, this, &FilePane::goHome);
 
     pathBar_ = new PathBreadcrumbBar(navBar);
-    pathBar_->setPlaceholderText(QStringLiteral("Enter path and press Enter..."));
+    pathBar_->setPlaceholderText(QCoreApplication::translate("xsync", "Enter path and press Enter..."));
     connect(pathBar_, &PathBreadcrumbBar::pathActivated, this, [this](const QString& target) {
         navigateTo(target, true);
     });
@@ -247,7 +263,7 @@ void FilePane::setupUi() {
 
     starBtn_ = new QToolButton(navBar);
     configureIconBtn(starBtn_, QStringLiteral("starBtn"), IconCache::starOutlineIcon(),
-                     QStringLiteral("Bookmark current path for this host (Ctrl+D)"));
+                     QCoreApplication::translate("xsync", "Bookmark current path for this host (Ctrl+D)"));
     connect(starBtn_, &QToolButton::clicked, this, &FilePane::toggleBookmarkCurrentPath);
 
     bookmarksBtn_ = new QToolButton(navBar);
@@ -257,20 +273,20 @@ void FilePane::setupUi() {
     bookmarksBtn_->setProperty("hasMenu", true);
     bookmarksBtn_->setIcon(IconCache::bookmarksIcon());
     bookmarksBtn_->setIconSize(QSize(15, 15));
-    bookmarksBtn_->setToolTip(QStringLiteral("Open saved path bookmarks for this host"));
+    bookmarksBtn_->setToolTip(QCoreApplication::translate("xsync", "Open saved path bookmarks for this host"));
     bookmarksMenu_ = new QMenu(bookmarksBtn_);
     connect(bookmarksMenu_, &QMenu::aboutToShow, this, &FilePane::populateBookmarksMenu);
     bookmarksBtn_->setMenu(bookmarksMenu_);
     bookmarksBtn_->setPopupMode(QToolButton::InstantPopup);
 
     filterEdit_ = new QLineEdit(navBar);
-    filterEdit_->setPlaceholderText(QStringLiteral("Filter..."));
+    filterEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "Filter..."));
     filterEdit_->setMaximumWidth(135);
     filterEdit_->setClearButtonEnabled(true);
 
     refreshBtn_ = new QToolButton(navBar);
     configureIconBtn(refreshBtn_, QStringLiteral("refreshBtn"), IconCache::refreshIcon(),
-                     QStringLiteral("Refresh (F5)"));
+                     QCoreApplication::translate("xsync", "Refresh (F5)"));
     connect(refreshBtn_, &QToolButton::clicked, this, &FilePane::refresh);
 
     navLayout->addWidget(backBtn_);
@@ -319,7 +335,7 @@ void FilePane::setupUi() {
     root->addWidget(tableView_, 1);
 
     // 4. Compact pane footer (24px height, top hairline border via #paneFooter)
-    footerLabel_ = new QLabel(QStringLiteral("0 items"), this);
+    footerLabel_ = new QLabel(QCoreApplication::translate("xsync", "0 items"), this);
     footerLabel_->setObjectName(QStringLiteral("paneFooter"));
     footerLabel_->setFixedHeight(24);
     root->addWidget(footerLabel_);
@@ -388,6 +404,7 @@ void FilePane::postRemoteOp(std::function<void(SshClient&)> op) {
 
 void FilePane::updateHeaderUi(const QString& statusText, bool isError) {
     statusLabel_->setText(statusText);
+    statusLabel_->setToolTip(QString());
     if (isError) {
         ThemeManager::setStatus(statusLabel_, "error");
     } else if (connected_) {
@@ -402,13 +419,13 @@ void FilePane::updateFooterSummary() {
     const int totalRows = std::max(0, proxy_->rowCount() - (model_->entryCount() > 0 && model_->entryAt(0)->isParentLink ? 1 : 0));
     QString text;
     if (sel.empty()) {
-        text = QStringLiteral("%1 items").arg(totalRows);
+        text = QCoreApplication::translate("xsync", "%1 items").arg(totalRows);
     } else {
         uint64_t totalSelBytes = 0;
         for (const FileEntry& e : sel) {
             if (!e.isDir) totalSelBytes += e.size;
         }
-        text = QStringLiteral("%1 items  |  Selected: %2 (%3)")
+        text = QCoreApplication::translate("xsync", "%1 items  |  Selected: %2 (%3)")
                    .arg(totalRows)
                    .arg(sel.size())
                    .arg(formatBytes(totalSelBytes));
@@ -449,8 +466,8 @@ void FilePane::updateBookmarkButtonState() {
     starBtn_->setObjectName(bookmarked ? QStringLiteral("starBtnActive") : QStringLiteral("starBtn"));
     starBtn_->setProperty("active", bookmarked);
     starBtn_->setToolTip(bookmarked
-                             ? QStringLiteral("Current path is bookmarked (click to remove)")
-                             : QStringLiteral("Bookmark current path for this host (Ctrl+D)"));
+                             ? QCoreApplication::translate("xsync", "Current path is bookmarked (click to remove)")
+                             : QCoreApplication::translate("xsync", "Bookmark current path for this host (Ctrl+D)"));
     starBtn_->style()->unpolish(starBtn_);
     starBtn_->style()->polish(starBtn_);
     starBtn_->update();
@@ -467,8 +484,8 @@ void FilePane::bookmarkPath(const QString& path, const QString& suggestedName) {
     bool ok = false;
     const QString label = QInputDialog::getText(
         this,
-        QStringLiteral("Bookmark Path (%1)").arg(endpoint_.label()),
-        QStringLiteral("Bookmark name for:\n%1").arg(path),
+        QCoreApplication::translate("xsync", "Bookmark Path (%1)").arg(endpoint_.label()),
+        QCoreApplication::translate("xsync", "Bookmark name for:\n%1").arg(path),
         QLineEdit::Normal,
         defaultLabel,
         &ok);
@@ -479,7 +496,7 @@ void FilePane::bookmarkPath(const QString& path, const QString& suggestedName) {
     bm.path = path;
     sessionStore_->addBookmark(endpoint_, bm);
     updateBookmarkButtonState();
-    emit logMessage(QStringLiteral("Bookmarked [%1] %2 → %3")
+    emit logMessage(QCoreApplication::translate("xsync", "Bookmarked [%1] %2 → %3")
                         .arg(endpoint_.label(), bm.name, bm.path));
 }
 
@@ -488,7 +505,7 @@ void FilePane::toggleBookmarkCurrentPath() {
     if (sessionStore_->hasBookmark(endpoint_, currentPath_)) {
         sessionStore_->removeBookmark(endpoint_, currentPath_);
         updateBookmarkButtonState();
-        emit logMessage(QStringLiteral("Removed bookmark [%1] %2")
+        emit logMessage(QCoreApplication::translate("xsync", "Removed bookmark [%1] %2")
                             .arg(endpoint_.label(), currentPath_));
     } else {
         bookmarkPath(currentPath_);
@@ -502,7 +519,7 @@ void FilePane::populateBookmarksMenu() {
         const auto bms = sessionStore_->bookmarksFor(endpoint_);
         if (bms.empty()) {
             QAction* empty = bookmarksMenu_->addAction(
-                QStringLiteral("(No bookmarks for %1 yet)").arg(endpoint_.label()));
+                QCoreApplication::translate("xsync", "(No bookmarks for %1 yet)").arg(endpoint_.label()));
             empty->setEnabled(false);
         } else {
             for (const PathBookmark& bm : bms) {
@@ -518,11 +535,11 @@ void FilePane::populateBookmarksMenu() {
     }
     bookmarksMenu_->addSeparator();
     QAction* addCur = bookmarksMenu_->addAction(
-        IconCache::starFilledIcon(), QStringLiteral("Bookmark Current Path...\tCtrl+D"));
+        IconCache::starFilledIcon(), QCoreApplication::translate("xsync", "Bookmark Current Path...\tCtrl+D"));
     addCur->setEnabled(sessionStore_ != nullptr && !currentPath_.isEmpty());
     connect(addCur, &QAction::triggered, this, [this]() { bookmarkPath(currentPath_); });
 
-    QAction* mgr = bookmarksMenu_->addAction(QStringLiteral("Manage Bookmarks..."));
+    QAction* mgr = bookmarksMenu_->addAction(QCoreApplication::translate("xsync", "Manage Bookmarks..."));
     mgr->setEnabled(sessionStore_ != nullptr);
     connect(mgr, &QAction::triggered, this, &FilePane::openBookmarkManager);
 }
@@ -550,8 +567,8 @@ void FilePane::reconnect() {
 
     connected_ = false;
     busy_ = true;
-    updateHeaderUi(QStringLiteral("Connecting..."));
-    emit logMessage(QStringLiteral("Connecting to %1...").arg(endpoint_.session.displayAddress()));
+    updateHeaderUi(QCoreApplication::translate("xsync", "Connecting..."));
+    emit logMessage(QCoreApplication::translate("xsync", "Connecting to %1...").arg(endpoint_.session.displayAddress()));
 
     const SessionProfile prof = endpoint_.session;
     const QString desiredStart = currentPath_.isEmpty() ? homePath_ : currentPath_;
@@ -565,8 +582,8 @@ void FilePane::reconnect() {
                 [this, err]() {
                     busy_ = false;
                     connected_ = false;
-                    updateHeaderUi(QStringLiteral("Disconnected"), true);
-                    emit logMessage(QStringLiteral("Connection failed (%1): %2")
+                    updateHeaderUi(QCoreApplication::translate("xsync", "Disconnected"), true);
+                    emit logMessage(QCoreApplication::translate("xsync", "Connection failed (%1): %2")
                                         .arg(endpoint_.session.displayAddress(), err));
                 },
                 Qt::QueuedConnection);
@@ -598,13 +615,13 @@ void FilePane::reconnect() {
                 if (transferMgr_) transferMgr_->cacheCapabilities(endpoint_, caps);
                 capBadgeLabel_->setText(caps.summaryBadge());
                 if (homePath_.isEmpty()) homePath_ = startDir;
-                updateHeaderUi(QStringLiteral("Connected"));
-                emit logMessage(QStringLiteral("Connected to %1 [%2]")
+                updateHeaderUi(QCoreApplication::translate("xsync", "Connected"));
+                emit logMessage(QCoreApplication::translate("xsync", "Connected to %1 [%2]")
                                     .arg(endpoint_.session.displayAddress(), caps.summaryBadge()));
                 if (listed) {
                     applyDirectoryEntries(startDir, std::move(entries));
                 } else {
-                    emit logMessage(QStringLiteral("Directory listing failed: %1").arg(listErr));
+                    emit logMessage(QCoreApplication::translate("xsync", "Directory listing failed: %1").arg(listErr));
                 }
             },
             Qt::QueuedConnection);
@@ -616,18 +633,43 @@ void FilePane::navigateTo(const QString& path, bool recordHistory) {
 
     if (endpoint_.isLocal()) {
         const QString norm = LocalFileSystem::normalizePath(path);
-        std::vector<FileEntry> entries;
-        QString err;
-        if (!LocalFileSystem::listDirectory(norm, entries, err)) {
-            QMessageBox::warning(this, QStringLiteral("Navigation Error"), err);
-            pathBar_->setPath(currentPath_);
+        if (!QDir::isAbsolutePath(norm)) {
+            navigateTo(LocalFileSystem::joinPath(currentPath_.isEmpty() ? homePath_ : currentPath_, norm),
+                       recordHistory);
             return;
         }
-        if (recordHistory && !currentPath_.isEmpty() && currentPath_ != norm) {
-            if (history_.size() > 64) history_.erase(history_.begin());
-            history_.push_back(currentPath_);
-        }
-        applyDirectoryEntries(norm, std::move(entries));
+
+        if (localListingCancel_) localListingCancel_->store(true);
+        const auto canceled = std::make_shared<std::atomic<bool>>(false);
+        localListingCancel_ = canceled;
+        updateHeaderUi(tr("Loading..."));
+        using Listing = std::pair<std::vector<FileEntry>, QString>;
+        auto* watcher = new QFutureWatcher<Listing>(this);
+        connect(watcher, &QFutureWatcher<Listing>::finished, this,
+                [this, watcher, canceled, norm, recordHistory]() {
+            watcher->deleteLater();
+            if (canceled->load()) return;
+            auto [entries, error] = watcher->future().takeResult();
+            if (!error.isEmpty()) {
+                updateHeaderUi(tr("Error"), true);
+                pathBar_->setPath(currentPath_);
+                statusLabel_->setToolTip(error);
+                emit logMessage(tr("Navigation failed: %1").arg(error));
+                return;
+            }
+            if (recordHistory && !currentPath_.isEmpty() && currentPath_ != norm) {
+                if (history_.size() >= 64) history_.erase(history_.begin());
+                history_.push_back(currentPath_);
+            }
+            updateHeaderUi(tr("Ready"));
+            applyDirectoryEntries(norm, std::move(entries));
+        });
+        watcher->setFuture(QtConcurrent::run([norm, canceled]() {
+            Listing result;
+            if (!canceled->load())
+                LocalFileSystem::listDirectory(norm, result.first, result.second, canceled.get());
+            return result;
+        }));
         return;
     }
 
@@ -641,7 +683,7 @@ void FilePane::navigateTo(const QString& path, bool recordHistory) {
 
     const QString prevPath = currentPath_;
     busy_ = true;
-    updateHeaderUi(QStringLiteral("Loading..."));
+    updateHeaderUi(QCoreApplication::translate("xsync", "Loading..."));
 
     postRemoteOp([this, norm, prevPath, recordHistory](SshClient& client) {
         std::vector<FileEntry> entries;
@@ -652,16 +694,16 @@ void FilePane::navigateTo(const QString& path, bool recordHistory) {
             [this, norm, prevPath, recordHistory, ok, err, entries = std::move(entries)]() mutable {
                 busy_ = false;
                 if (!ok) {
-                    updateHeaderUi(QStringLiteral("Error"), true);
+                    updateHeaderUi(QCoreApplication::translate("xsync", "Error"), true);
                     pathBar_->setPath(currentPath_);
-                    emit logMessage(QStringLiteral("Failed to list %1: %2").arg(norm, err));
+                    emit logMessage(QCoreApplication::translate("xsync", "Failed to list %1: %2").arg(norm, err));
                     return;
                 }
                 if (recordHistory && !prevPath.isEmpty() && prevPath != norm) {
                     if (history_.size() > 64) history_.erase(history_.begin());
                     history_.push_back(prevPath);
                 }
-                updateHeaderUi(QStringLiteral("Connected"));
+                updateHeaderUi(QCoreApplication::translate("xsync", "Connected"));
                 applyDirectoryEntries(norm, std::move(entries));
             },
             Qt::QueuedConnection);
@@ -746,16 +788,17 @@ void FilePane::onRowDoubleClicked(const QModelIndex& proxyIdx) {
 }
 
 void FilePane::createNewFolder() {
+    if (currentPath_.isEmpty()) return;
     bool ok = false;
     const QString name = QInputDialog::getText(
-        this, QStringLiteral("New Folder"), QStringLiteral("Folder name:"), QLineEdit::Normal, {}, &ok);
+        this, QCoreApplication::translate("xsync", "New Folder"), QCoreApplication::translate("xsync", "Folder name:"), QLineEdit::Normal, {}, &ok);
     if (!ok || name.trimmed().isEmpty()) return;
 
     if (endpoint_.isLocal()) {
         QString err;
         const QString full = LocalFileSystem::joinPath(currentPath_, name.trimmed());
         if (!LocalFileSystem::mkdir(full, err)) {
-            QMessageBox::warning(this, QStringLiteral("Error"), err);
+            QMessageBox::warning(this, QCoreApplication::translate("xsync", "Error"), err);
         } else {
             refresh();
         }
@@ -769,7 +812,7 @@ void FilePane::createNewFolder() {
         QMetaObject::invokeMethod(
             this,
             [this, okMk, err]() {
-                if (!okMk) QMessageBox::warning(this, QStringLiteral("Error"), err);
+                if (!okMk) QMessageBox::warning(this, QCoreApplication::translate("xsync", "Error"), err);
                 else refresh();
             },
             Qt::QueuedConnection);
@@ -783,7 +826,7 @@ void FilePane::renameSelected() {
 
     bool ok = false;
     const QString newName = QInputDialog::getText(
-        this, QStringLiteral("Rename"), QStringLiteral("New name:"),
+        this, QCoreApplication::translate("xsync", "Rename"), QCoreApplication::translate("xsync", "New name:"),
         QLineEdit::Normal, target.name, &ok);
     if (!ok || newName.trimmed().isEmpty() || newName.trimmed() == target.name) return;
 
@@ -791,7 +834,7 @@ void FilePane::renameSelected() {
         QString err;
         const QString dst = LocalFileSystem::joinPath(currentPath_, newName.trimmed());
         if (!LocalFileSystem::renamePath(target.fullPath, dst, err)) {
-            QMessageBox::warning(this, QStringLiteral("Rename Error"), err);
+            QMessageBox::warning(this, QCoreApplication::translate("xsync", "Rename Error"), err);
         } else {
             refresh();
         }
@@ -806,7 +849,7 @@ void FilePane::renameSelected() {
         QMetaObject::invokeMethod(
             this,
             [this, okRen, err]() {
-                if (!okRen) QMessageBox::warning(this, QStringLiteral("Rename Error"), err);
+                if (!okRen) QMessageBox::warning(this, QCoreApplication::translate("xsync", "Rename Error"), err);
                 else refresh();
             },
             Qt::QueuedConnection);
@@ -818,9 +861,9 @@ void FilePane::deleteSelected() {
     if (sel.empty()) return;
 
     const QString prompt = sel.size() == 1
-                               ? QStringLiteral("Delete '%1'?").arg(sel.front().name)
-                               : QStringLiteral("Delete %1 selected items?").arg(sel.size());
-    if (QMessageBox::question(this, QStringLiteral("Confirm Delete"), prompt,
+                               ? QCoreApplication::translate("xsync", "Delete '%1'?").arg(sel.front().name)
+                               : QCoreApplication::translate("xsync", "Delete %1 selected items?").arg(sel.size());
+    if (QMessageBox::question(this, QCoreApplication::translate("xsync", "Confirm Delete"), prompt,
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
@@ -829,7 +872,7 @@ void FilePane::deleteSelected() {
         QString err;
         for (const FileEntry& e : sel) {
             if (!LocalFileSystem::removePath(e.fullPath, err)) {
-                QMessageBox::warning(this, QStringLiteral("Delete Error"), err);
+                QMessageBox::warning(this, QCoreApplication::translate("xsync", "Delete Error"), err);
                 break;
             }
         }
@@ -852,7 +895,7 @@ void FilePane::deleteSelected() {
         QMetaObject::invokeMethod(
             this,
             [this, okAll, err]() {
-                if (!okAll) QMessageBox::warning(this, QStringLiteral("Delete Error"), err);
+                if (!okAll) QMessageBox::warning(this, QCoreApplication::translate("xsync", "Delete Error"), err);
                 refresh();
             },
             Qt::QueuedConnection);
@@ -867,14 +910,14 @@ void FilePane::chmodSelected() {
     const QString curOctal = QString::number(sel.front().permissions & 07777, 8).rightJustified(3, QLatin1Char('0'));
     bool ok = false;
     const QString modeStr = QInputDialog::getText(
-        this, QStringLiteral("Change Permissions (chmod)"),
-        QStringLiteral("Octal mode (e.g. 755 or 644):"), QLineEdit::Normal, curOctal, &ok);
+        this, QCoreApplication::translate("xsync", "Change Permissions (chmod)"),
+        QCoreApplication::translate("xsync", "Octal mode (e.g. 755 or 644):"), QLineEdit::Normal, curOctal, &ok);
     if (!ok || modeStr.trimmed().isEmpty()) return;
 
     bool parsed = false;
     uint32_t mode = modeStr.trimmed().toUInt(&parsed, 8);
     if (!parsed) {
-        QMessageBox::warning(this, QStringLiteral("Invalid Mode"), QStringLiteral("Please enter a valid octal mode."));
+        QMessageBox::warning(this, QCoreApplication::translate("xsync", "Invalid Mode"), QCoreApplication::translate("xsync", "Please enter a valid octal mode."));
         return;
     }
 
@@ -890,57 +933,147 @@ void FilePane::chmodSelected() {
         QMetaObject::invokeMethod(
             this,
             [this, okAll, err]() {
-                if (!okAll) QMessageBox::warning(this, QStringLiteral("chmod Error"), err);
+                if (!okAll) QMessageBox::warning(this, QCoreApplication::translate("xsync", "chmod Error"), err);
                 refresh();
             },
             Qt::QueuedConnection);
     });
 }
 
+void FilePane::openFile(const FileEntry& entry, bool chooseApplication) {
+    if (endpoint_.isLocal()) {
+        launchFile(entry.fullPath, chooseApplication);
+        return;
+    }
+    if (!connected_) return;
+
+    // Keep successful copies available until the app exits, even if their tabs close.
+    static QTemporaryDir previewRoot(QDir::tempPath() + QStringLiteral("/xsync-preview-XXXXXX"));
+    QString name = QFileInfo(entry.name).fileName();
+    if (name.isEmpty() || name != entry.name || name == QLatin1String(".") || name == QLatin1String("..")) {
+        emit logMessage(tr("Could not create a temporary copy for %1.").arg(entry.name));
+        return;
+    }
+#ifdef Q_OS_WIN
+    // Keep the extension for file associations and avoid device names or alternate streams.
+    static const QRegularExpression invalid(QStringLiteral(R"([<>:"/\\|?*\x00-\x1f])"));
+    name.replace(invalid, QStringLiteral("_"));
+    while (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' '))) name.chop(1);
+    name.prepend(QStringLiteral("preview-"));
+#endif
+    const QString folder = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (!previewRoot.isValid() || !QDir(previewRoot.path()).mkdir(folder)) {
+        emit logMessage(tr("Could not create a temporary copy for %1.").arg(entry.name));
+        return;
+    }
+
+    const QString directory = previewRoot.filePath(folder);
+    const QString path = QDir(directory).filePath(name);
+    auto downloadDir = std::shared_ptr<QString>(new QString(directory), [](QString* value) {
+        if (!value->isEmpty()) QDir(*value).removeRecursively();
+        delete value;
+    });
+    updateHeaderUi(tr("Downloading temporary copy..."));
+    const bool useSftp = capabilities_.hasSftp;
+    postRemoteOp([this, entry, path, chooseApplication, downloadDir, useSftp](SshClient& client) {
+        QString error;
+        const bool ok = useSftp
+            ? client.downloadFileSftp(entry.fullPath, path, {}, &cancelOp_, error)
+            : client.downloadFileScp(entry.fullPath, path, {}, &cancelOp_, error);
+        QMetaObject::invokeMethod(this, [this, path, chooseApplication, downloadDir, ok, error]() {
+            updateHeaderUi(ok ? tr("Connected") : tr("Error"), !ok);
+            if (ok) {
+                downloadDir->clear();
+                launchFile(path, chooseApplication);
+            } else {
+                emit logMessage(tr("Could not download temporary copy: %1").arg(error));
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void FilePane::launchFile(const QString& path, bool chooseApplication) {
+    bool opened = false;
+    if (!chooseApplication) {
+        opened = QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    } else {
+#ifdef Q_OS_WIN
+        const QString native = QDir::toNativeSeparators(path);
+        OPENASINFO info{};
+        info.pcszFile = reinterpret_cast<LPCWSTR>(native.utf16());
+        info.oaifInFlags = OAIF_EXEC;
+        const HRESULT result = SHOpenWithDialog(reinterpret_cast<HWND>(winId()), &info);
+        opened = SUCCEEDED(result) || result == HRESULT_FROM_WIN32(ERROR_CANCELLED);
+#else
+        #ifdef Q_OS_MACOS
+        const QString program = QFileDialog::getOpenFileName(this, tr("Choose an application"),
+                                                              QStringLiteral("/Applications"));
+#else
+        const QString program = QFileDialog::getOpenFileName(this, tr("Choose an application"),
+                                                              QStringLiteral("/usr/bin"));
+#endif
+        if (program.isEmpty()) return;
+#ifdef Q_OS_MACOS
+        opened = QProcess::startDetached(QStringLiteral("/usr/bin/open"),
+                                         {QStringLiteral("-a"), program, path});
+#else
+        opened = QProcess::startDetached(program, {path});
+#endif
+#endif
+    }
+    if (!opened) emit logMessage(tr("Could not open %1.").arg(path));
+}
+
 void FilePane::showContextMenu(const QPoint& pos) {
     QMenu menu(this);
     const auto sel = selectedEntries();
+    const auto* clicked = model_->entryAt(proxy_->mapToSource(tableView_->indexAt(pos)).row());
+    if (clicked && !clicked->isDir && !clicked->isParentLink) {
+        menu.addAction(tr("Open"), this, [this, entry = *clicked]() { openFile(entry, false); });
+        menu.addAction(tr("Open With..."), this, [this, entry = *clicked]() { openFile(entry, true); });
+        menu.addSeparator();
+    }
 
     if (!sel.empty()) {
-        QAction* actTransfer = menu.addAction(QStringLiteral("Transfer to Opposite Pane"));
+        QAction* actTransfer = menu.addAction(QCoreApplication::translate("xsync", "Transfer to Opposite Pane"));
         connect(actTransfer, &QAction::triggered, this, [this, sel]() {
             emit transferToOppositeRequested(this, sel);
         });
         menu.addSeparator();
 
-        QAction* actCopy = menu.addAction(QStringLiteral("Copy\tCtrl+C"));
+        QAction* actCopy = menu.addAction(QCoreApplication::translate("xsync", "Copy\tCtrl+C"));
         connect(actCopy, &QAction::triggered, this, [this]() { copySelection(false); });
-        QAction* actCut = menu.addAction(QStringLiteral("Cut\tCtrl+X"));
+        QAction* actCut = menu.addAction(QCoreApplication::translate("xsync", "Cut\tCtrl+X"));
         connect(actCut, &QAction::triggered, this, [this]() { copySelection(true); });
     }
 
-    QAction* actPaste = menu.addAction(QStringLiteral("Paste\tCtrl+V"));
+    QAction* actPaste = menu.addAction(QCoreApplication::translate("xsync", "Paste\tCtrl+V"));
     connect(actPaste, &QAction::triggered, this, &FilePane::pasteClipboard);
     menu.addSeparator();
 
-    QAction* actNewFolder = menu.addAction(QStringLiteral("New Folder..."));
+    QAction* actNewFolder = menu.addAction(QCoreApplication::translate("xsync", "New Folder..."));
     connect(actNewFolder, &QAction::triggered, this, &FilePane::createNewFolder);
 
     if (sel.size() == 1) {
-        QAction* actRename = menu.addAction(QStringLiteral("Rename\tF2"));
+        QAction* actRename = menu.addAction(QCoreApplication::translate("xsync", "Rename\tF2"));
         connect(actRename, &QAction::triggered, this, &FilePane::renameSelected);
     }
     if (!sel.empty()) {
-        QAction* actDel = menu.addAction(QStringLiteral("Delete\tDel"));
+        QAction* actDel = menu.addAction(QCoreApplication::translate("xsync", "Delete\tDel"));
         connect(actDel, &QAction::triggered, this, &FilePane::deleteSelected);
         if (endpoint_.isRemote()) {
-            QAction* actChmod = menu.addAction(QStringLiteral("Permissions (chmod)..."));
+            QAction* actChmod = menu.addAction(QCoreApplication::translate("xsync", "Permissions (chmod)..."));
             connect(actChmod, &QAction::triggered, this, &FilePane::chmodSelected);
         }
         menu.addSeparator();
         if (sel.size() == 1 && sel.front().isDir && sessionStore_) {
             QAction* actBmDir = menu.addAction(
-                IconCache::starFilledIcon(), QStringLiteral("Bookmark This Folder..."));
+                IconCache::starFilledIcon(), QCoreApplication::translate("xsync", "Bookmark This Folder..."));
             connect(actBmDir, &QAction::triggered, this, [this, entry = sel.front()]() {
                 bookmarkPath(entry.fullPath, entry.name);
             });
         }
-        QAction* actCopyPath = menu.addAction(QStringLiteral("Copy Path"));
+        QAction* actCopyPath = menu.addAction(QCoreApplication::translate("xsync", "Copy Path"));
         connect(actCopyPath, &QAction::triggered, this, [sel]() {
             QStringList ps;
             for (const FileEntry& e : sel) ps << e.fullPath;
@@ -950,14 +1083,14 @@ void FilePane::showContextMenu(const QPoint& pos) {
 
     if (endpoint_.isLocal()) {
         menu.addSeparator();
-        QAction* actOpenOs = menu.addAction(QStringLiteral("Open in System Explorer"));
+        QAction* actOpenOs = menu.addAction(QCoreApplication::translate("xsync", "Open in System Explorer"));
         connect(actOpenOs, &QAction::triggered, this, [this]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(currentPath_));
         });
     }
 
     menu.addSeparator();
-    QAction* actRefresh = menu.addAction(QStringLiteral("Refresh\tF5"));
+    QAction* actRefresh = menu.addAction(QCoreApplication::translate("xsync", "Refresh\tF5"));
     connect(actRefresh, &QAction::triggered, this, &FilePane::refresh);
 
     menu.exec(tableView_->viewport()->mapToGlobal(pos));

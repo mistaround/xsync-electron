@@ -24,7 +24,7 @@ enum class AuthType {
 };
 
 enum class ProtocolPreference {
-    Auto = 0,  // rsync (if both sides have it) -> SFTP -> SCP
+    Auto = 0,  // Prefer reusable SFTP for small local/remote transfers
     Rsync = 1,
     Sftp = 2,
     Scp = 3
@@ -145,9 +145,7 @@ struct EndpointSpec {
     bool isLocal() const { return type == EndpointType::Local; }
     bool isRemote() const { return type == EndpointType::Remote; }
 
-    QString label() const {
-        return isLocal() ? QStringLiteral("Local") : session.displayTitle();
-    }
+    QString label() const;
 
     QString cacheKey() const {
         if (isLocal()) return QStringLiteral("local");
@@ -176,6 +174,7 @@ struct FileEntry {
     uint32_t permissions = 0;
     bool isDir = false;
     bool isSymlink = false;
+    bool isHidden = false;
     bool isParentLink = false;  // ".."
     QString symlinkTarget;
     QString owner;

@@ -4,6 +4,7 @@
 #include "core/SshClient.h"
 #include "ui/ThemeManager.h"
 
+#include <QCoreApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -32,8 +33,8 @@ SessionEditDialog::SessionEditDialog(const SessionProfile& initial,
                                      const QStringList& existingGroups,
                                      QWidget* parent)
     : QDialog(parent), original_(initial) {
-    setWindowTitle(initial.host.isEmpty() ? QStringLiteral("Register Remote Host")
-                                          : QStringLiteral("Edit Remote Host"));
+    setWindowTitle(initial.host.isEmpty() ? QCoreApplication::translate("xsync", "Register Remote Host")
+                                          : QCoreApplication::translate("xsync", "Edit Remote Host"));
     resize(540, 520);
     setupUi(existingGroups);
     populateFrom(initial);
@@ -59,7 +60,7 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     configureForm(connForm, 14);
 
     nameEdit_ = new QLineEdit(connTab);
-    nameEdit_->setPlaceholderText(QStringLiteral("e.g. GPU-Node-01"));
+    nameEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "e.g. GPU-Node-01"));
 
     groupCombo_ = new QComboBox(connTab);
     groupCombo_->setObjectName(QStringLiteral("groupCombo"));
@@ -68,7 +69,7 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     groupCombo_->addItems(existingGroups);
 
     hostEdit_ = new QLineEdit(connTab);
-    hostEdit_->setPlaceholderText(QStringLiteral("IP or hostname (e.g. 192.168.1.10)"));
+    hostEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "IP or hostname (e.g. 192.168.1.10)"));
 
     portSpin_ = new QSpinBox(connTab);
     portSpin_->setRange(1, 65535);
@@ -82,7 +83,7 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     hostLay->setContentsMargins(0, 0, 0, 0);
     hostLay->setSpacing(6);
     hostLay->addWidget(hostEdit_, 1);
-    hostLay->addWidget(new QLabel(QStringLiteral("Port:"), hostRow));
+    hostLay->addWidget(new QLabel(QCoreApplication::translate("xsync", "Port:"), hostRow));
     hostLay->addWidget(portSpin_);
 
     userEdit_ = new QLineEdit(connTab);
@@ -91,22 +92,22 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     authCombo_ = new QComboBox(connTab);
     authCombo_->setObjectName(QStringLiteral("authCombo"));
     authCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    authCombo_->addItem(QStringLiteral("Password"), static_cast<int>(AuthType::Password));
-    authCombo_->addItem(QStringLiteral("Private Key File"), static_cast<int>(AuthType::PrivateKey));
-    authCombo_->addItem(QStringLiteral("SSH Agent"), static_cast<int>(AuthType::SshAgent));
+    authCombo_->addItem(QCoreApplication::translate("xsync", "Password"), static_cast<int>(AuthType::Password));
+    authCombo_->addItem(QCoreApplication::translate("xsync", "Private Key File"), static_cast<int>(AuthType::PrivateKey));
+    authCombo_->addItem(QCoreApplication::translate("xsync", "SSH Agent"), static_cast<int>(AuthType::SshAgent));
     connect(authCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &SessionEditDialog::updateAuthVisibility);
 
     passwordEdit_ = new QLineEdit(connTab);
     passwordEdit_->setEchoMode(QLineEdit::Password);
-    passwordEdit_->setPlaceholderText(QStringLiteral("Encrypted at rest (DPAPI / AES-GCM)"));
+    passwordEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "Encrypted at rest (DPAPI / AES-GCM)"));
 
     auto* keyRow = new QWidget(connTab);
     auto* keyLay = new QHBoxLayout(keyRow);
     keyLay->setContentsMargins(0, 0, 0, 0);
     keyLay->setSpacing(6);
     keyPathEdit_ = new QLineEdit(keyRow);
-    keyPathEdit_->setPlaceholderText(QStringLiteral("~/.ssh/id_ed25519 (pick file or type path)"));
+    keyPathEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "~/.ssh/id_ed25519 (pick file or type path)"));
     connect(keyPathEdit_, &QLineEdit::textEdited, this, [this](const QString& txt) {
         if (!txt.trimmed().isEmpty() &&
             static_cast<AuthType>(authCombo_->currentData().toInt()) != AuthType::PrivateKey) {
@@ -123,21 +124,21 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
 
     passphraseEdit_ = new QLineEdit(connTab);
     passphraseEdit_->setEchoMode(QLineEdit::Password);
-    passphraseEdit_->setPlaceholderText(QStringLiteral("Optional key passphrase"));
+    passphraseEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "Optional key passphrase"));
 
     defaultRemoteEdit_ = new QLineEdit(connTab);
-    defaultRemoteEdit_->setPlaceholderText(QStringLiteral("Leave empty for home dir (~)"));
+    defaultRemoteEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "Leave empty for home dir (~)"));
 
-    connForm->addRow(QStringLiteral("Name:"), nameEdit_);
-    connForm->addRow(QStringLiteral("Group:"), groupCombo_);
-    connForm->addRow(QStringLiteral("Host:"), hostRow);
-    connForm->addRow(QStringLiteral("Username:"), userEdit_);
-    connForm->addRow(QStringLiteral("Auth Method:"), authCombo_);
-    connForm->addRow(QStringLiteral("Password:"), passwordEdit_);
-    connForm->addRow(QStringLiteral("Private Key:"), keyRow);
-    connForm->addRow(QStringLiteral("Key Passphrase:"), passphraseEdit_);
-    connForm->addRow(QStringLiteral("Default Remote Path:"), defaultRemoteEdit_);
-    tabs->addTab(connTab, QStringLiteral("Connection"));
+    connForm->addRow(QCoreApplication::translate("xsync", "Name:"), nameEdit_);
+    connForm->addRow(QCoreApplication::translate("xsync", "Group:"), groupCombo_);
+    connForm->addRow(QCoreApplication::translate("xsync", "Host:"), hostRow);
+    connForm->addRow(QCoreApplication::translate("xsync", "Username:"), userEdit_);
+    connForm->addRow(QCoreApplication::translate("xsync", "Auth Method:"), authCombo_);
+    connForm->addRow(QCoreApplication::translate("xsync", "Password:"), passwordEdit_);
+    connForm->addRow(QCoreApplication::translate("xsync", "Private Key:"), keyRow);
+    connForm->addRow(QCoreApplication::translate("xsync", "Key Passphrase:"), passphraseEdit_);
+    connForm->addRow(QCoreApplication::translate("xsync", "Default Remote Path:"), defaultRemoteEdit_);
+    tabs->addTab(connTab, QCoreApplication::translate("xsync", "Connection"));
 
     // Tab 2: Transfer & Protocol Policy
     auto* protoTab = new QWidget(tabs);
@@ -167,20 +168,20 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
                        static_cast<int>(RemoteToRemotePolicy::DirectOnly));
 
     forwardAgentCheck_ = new QCheckBox(
-        QStringLiteral("Enable SSH Agent Forwarding (helps direct Remote ↔ Remote)"), protoTab);
+        QCoreApplication::translate("xsync", "Enable SSH Agent Forwarding (helps direct Remote ↔ Remote)"), protoTab);
     keepAliveSpin_ = new QSpinBox(protoTab);
     keepAliveSpin_->setRange(0, 300);
-    keepAliveSpin_->setSuffix(QStringLiteral(" sec"));
+    keepAliveSpin_->setSuffix(QCoreApplication::translate("xsync", " sec"));
     keepAliveSpin_->setValue(30);
     keepAliveSpin_->ensurePolished();
     keepAliveSpin_->setFixedWidth(
-        std::max(112, keepAliveSpin_->fontMetrics().horizontalAdvance(QStringLiteral("300 sec")) + 44));
+        std::max(112, keepAliveSpin_->fontMetrics().horizontalAdvance(QCoreApplication::translate("xsync", "300 sec")) + 44));
 
-    protoForm->addRow(QStringLiteral("Protocol Priority:"), protoCombo_);
-    protoForm->addRow(QStringLiteral("Remote ↔ Remote:"), r2rCombo_);
-    protoForm->addRow(QStringLiteral("Keepalive:"), keepAliveSpin_);
+    protoForm->addRow(QCoreApplication::translate("xsync", "Protocol Priority:"), protoCombo_);
+    protoForm->addRow(QCoreApplication::translate("xsync", "Remote ↔ Remote:"), r2rCombo_);
+    protoForm->addRow(QCoreApplication::translate("xsync", "Keepalive:"), keepAliveSpin_);
     protoForm->addRow(QString(), forwardAgentCheck_);
-    tabs->addTab(protoTab, QStringLiteral("Protocols"));
+    tabs->addTab(protoTab, QCoreApplication::translate("xsync", "Protocols"));
 
     // Tab 3: JumpHost / Bastion (zero double-nested margins; Host + Port mirrors Tab 1)
     auto* jumpTab = new QWidget(tabs);
@@ -188,7 +189,7 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     jumpRoot->setContentsMargins(14, 14, 14, 14);
     jumpRoot->setSpacing(10);
 
-    useJumpCheck_ = new QCheckBox(QStringLiteral("Connect through SSH JumpHost / Bastion"), jumpTab);
+    useJumpCheck_ = new QCheckBox(QCoreApplication::translate("xsync", "Connect through SSH JumpHost / Bastion"), jumpTab);
     connect(useJumpCheck_, &QCheckBox::toggled, this, &SessionEditDialog::updateJumpVisibility);
     jumpRoot->addWidget(useJumpCheck_);
 
@@ -214,7 +215,7 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     jumpHostLay->setContentsMargins(0, 0, 0, 0);
     jumpHostLay->setSpacing(6);
     jumpHostLay->addWidget(jumpHostEdit_, 1);
-    jumpHostLay->addWidget(new QLabel(QStringLiteral("Port:"), jumpHostRow));
+    jumpHostLay->addWidget(new QLabel(QCoreApplication::translate("xsync", "Port:"), jumpHostRow));
     jumpHostLay->addWidget(jumpPortSpin_);
 
     jumpUserEdit_ = new QLineEdit(jumpContainer_);
@@ -223,9 +224,9 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     jumpAuthCombo_ = new QComboBox(jumpContainer_);
     jumpAuthCombo_->setObjectName(QStringLiteral("jumpAuthCombo"));
     jumpAuthCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    jumpAuthCombo_->addItem(QStringLiteral("Password"), static_cast<int>(AuthType::Password));
-    jumpAuthCombo_->addItem(QStringLiteral("Private Key File"), static_cast<int>(AuthType::PrivateKey));
-    jumpAuthCombo_->addItem(QStringLiteral("SSH Agent"), static_cast<int>(AuthType::SshAgent));
+    jumpAuthCombo_->addItem(QCoreApplication::translate("xsync", "Password"), static_cast<int>(AuthType::Password));
+    jumpAuthCombo_->addItem(QCoreApplication::translate("xsync", "Private Key File"), static_cast<int>(AuthType::PrivateKey));
+    jumpAuthCombo_->addItem(QCoreApplication::translate("xsync", "SSH Agent"), static_cast<int>(AuthType::SshAgent));
 
     jumpPasswordEdit_ = new QLineEdit(jumpContainer_);
     jumpPasswordEdit_->setEchoMode(QLineEdit::Password);
@@ -246,12 +247,12 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     jumpPassphraseEdit_ = new QLineEdit(jumpContainer_);
     jumpPassphraseEdit_->setEchoMode(QLineEdit::Password);
 
-    jumpForm->addRow(QStringLiteral("Jump Host:"), jumpHostRow);
-    jumpForm->addRow(QStringLiteral("Jump Username:"), jumpUserEdit_);
-    jumpForm->addRow(QStringLiteral("Jump Auth:"), jumpAuthCombo_);
-    jumpForm->addRow(QStringLiteral("Jump Password:"), jumpPasswordEdit_);
-    jumpForm->addRow(QStringLiteral("Jump Key Path:"), jumpKeyRow);
-    jumpForm->addRow(QStringLiteral("Jump Passphrase:"), jumpPassphraseEdit_);
+    jumpForm->addRow(QCoreApplication::translate("xsync", "Jump Host:"), jumpHostRow);
+    jumpForm->addRow(QCoreApplication::translate("xsync", "Jump Username:"), jumpUserEdit_);
+    jumpForm->addRow(QCoreApplication::translate("xsync", "Jump Auth:"), jumpAuthCombo_);
+    jumpForm->addRow(QCoreApplication::translate("xsync", "Jump Password:"), jumpPasswordEdit_);
+    jumpForm->addRow(QCoreApplication::translate("xsync", "Jump Key Path:"), jumpKeyRow);
+    jumpForm->addRow(QCoreApplication::translate("xsync", "Jump Passphrase:"), jumpPassphraseEdit_);
     jumpRoot->addWidget(jumpContainer_);
     jumpRoot->addStretch(1);
     tabs->addTab(jumpTab, QStringLiteral("JumpHost"));
@@ -261,7 +262,7 @@ void SessionEditDialog::setupUi(const QStringList& existingGroups) {
     // Live Test Connection row
     auto* testRow = new QHBoxLayout();
     testRow->setSpacing(8);
-    testBtn_ = new QPushButton(QStringLiteral("Test && Probe Protocols"), this);
+    testBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Test && Probe Protocols"), this);
     testBtn_->setProperty("btnSize", QStringLiteral("dialog"));
     testBtn_->setAutoDefault(false);
     connect(testBtn_, &QPushButton::clicked, this, &SessionEditDialog::testConnection);
@@ -347,9 +348,9 @@ void SessionEditDialog::browsePrivateKey(bool forJumpHost) {
 
     const QString picked = QFileDialog::getOpenFileName(
         this,
-        QStringLiteral("Select SSH Private Key"),
+        QCoreApplication::translate("xsync", "Select SSH Private Key"),
         startDir,
-        QStringLiteral("All Files (*);;PEM / Key Files (*.pem *.key *.ppk *.pub)"));
+        QCoreApplication::translate("xsync", "All Files (*);;PEM / Key Files (*.pem *.key *.ppk *.pub)"));
     if (picked.isEmpty()) return;
 
     targetEdit->setText(picked);
@@ -410,12 +411,12 @@ void SessionEditDialog::testConnection() {
     SessionProfile p = profile();
     if (!p.isValid()) {
         ThemeManager::setStatus(testResultLabel_, "warn");
-        testResultLabel_->setText(QStringLiteral("Please fill in Host and Username first."));
+        testResultLabel_->setText(QCoreApplication::translate("xsync", "Please fill in Host and Username first."));
         return;
     }
     testBtn_->setEnabled(false);
     ThemeManager::setStatus(testResultLabel_, "warn");
-    testResultLabel_->setText(QStringLiteral("Connecting & probing capabilities..."));
+    testResultLabel_->setText(QCoreApplication::translate("xsync", "Connecting & probing capabilities..."));
 
     QPointer<SessionEditDialog> self(this);
     std::thread([self, p]() {
@@ -436,7 +437,7 @@ void SessionEditDialog::testConnection() {
                 if (ok) {
                     ThemeManager::setStatus(self->testResultLabel_, "ok");
                     self->testResultLabel_->setText(
-                        QStringLiteral("Success! OS: %1 | Protocols: %2")
+                        QCoreApplication::translate("xsync", "Success! OS: %1 | Protocols: %2")
                             .arg(caps.osHint.isEmpty() ? QStringLiteral("POSIX") : caps.osHint,
                                  caps.summaryBadge()));
                 } else {
@@ -451,8 +452,8 @@ void SessionEditDialog::testConnection() {
 void SessionEditDialog::accept() {
     SessionProfile p = profile();
     if (!p.isValid()) {
-        QMessageBox::warning(this, QStringLiteral("Incomplete Host"),
-                             QStringLiteral("Host and Username are required."));
+        QMessageBox::warning(this, QCoreApplication::translate("xsync", "Incomplete Host"),
+                             QCoreApplication::translate("xsync", "Host and Username are required."));
         return;
     }
     QDialog::accept();

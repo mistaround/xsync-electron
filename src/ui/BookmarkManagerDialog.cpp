@@ -4,6 +4,7 @@
 #include "ui/IconCache.h"
 #include "ui/ThemeManager.h"
 
+#include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -40,12 +41,12 @@ BookmarkEditDialog::BookmarkEditDialog(const QString& title,
     form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     nameEdit_ = new QLineEdit(initialName, this);
-    nameEdit_->setPlaceholderText(QStringLiteral("Label (e.g. Checkpoints / Logs)"));
+    nameEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "Label (e.g. Checkpoints / Logs)"));
     pathEdit_ = new QLineEdit(initialPath, this);
     pathEdit_->setPlaceholderText(QStringLiteral("/data/models"));
 
-    form->addRow(QStringLiteral("Name:"), nameEdit_);
-    form->addRow(QStringLiteral("Path:"), pathEdit_);
+    form->addRow(QCoreApplication::translate("xsync", "Name:"), nameEdit_);
+    form->addRow(QCoreApplication::translate("xsync", "Path:"), pathEdit_);
     root->addLayout(form);
     root->addStretch(1);
 
@@ -94,7 +95,7 @@ BookmarkManagerDialog::BookmarkManagerDialog(SessionStore* store,
                                              const QString& currentPath,
                                              QWidget* parent)
     : QDialog(parent), store_(store), endpoint_(endpoint), currentPath_(currentPath) {
-    setWindowTitle(QStringLiteral("Bookmarks — %1").arg(endpoint_.label()));
+    setWindowTitle(QCoreApplication::translate("xsync", "Bookmarks — %1").arg(endpoint_.label()));
     resize(660, 420);
     setMinimumSize(580, 360);
     if (store_) {
@@ -110,7 +111,7 @@ void BookmarkManagerDialog::setupUi() {
     root->setSpacing(10);
 
     auto* info = new QLabel(
-        QStringLiteral("Saved paths for <b>%1</b> (%2). Double-click any entry to navigate immediately.")
+        QCoreApplication::translate("xsync", "Saved paths for <b>%1</b> (%2). Double-click any entry to navigate immediately.")
             .arg(endpoint_.label(), endpoint_.cacheKey()),
         this);
     info->setWordWrap(true);
@@ -120,13 +121,13 @@ void BookmarkManagerDialog::setupUi() {
     auto* topBar = new QHBoxLayout();
     topBar->setSpacing(6);
 
-    addCurBtn_ = new QPushButton(QStringLiteral("+ Bookmark Current"), this);
+    addCurBtn_ = new QPushButton(QCoreApplication::translate("xsync", "+ Bookmark Current"), this);
     addCurBtn_->setEnabled(!currentPath_.trimmed().isEmpty());
-    auto* addBtn = new QPushButton(QStringLiteral("+ Add..."), this);
+    auto* addBtn = new QPushButton(QCoreApplication::translate("xsync", "+ Add..."), this);
     addBtn->setMinimumWidth(78);
-    editBtn_ = new QPushButton(QStringLiteral("Edit"), this);
+    editBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Edit"), this);
     editBtn_->setMinimumWidth(68);
-    delBtn_ = new QPushButton(QStringLiteral("Delete"), this);
+    delBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Delete"), this);
     delBtn_->setProperty("variant", QStringLiteral("danger"));
     delBtn_->setMinimumWidth(72);
 
@@ -136,7 +137,7 @@ void BookmarkManagerDialog::setupUi() {
     upBtn_->setProperty("variant", QStringLiteral("subtle"));
     upBtn_->setIcon(IconCache::arrowUpIcon());
     upBtn_->setIconSize(QSize(16, 16));
-    upBtn_->setToolTip(QStringLiteral("Move Up"));
+    upBtn_->setToolTip(QCoreApplication::translate("xsync", "Move Up"));
 
     downBtn_ = new QToolButton(this);
     downBtn_->setObjectName(QStringLiteral("moveDownBtn"));
@@ -144,7 +145,7 @@ void BookmarkManagerDialog::setupUi() {
     downBtn_->setProperty("variant", QStringLiteral("subtle"));
     downBtn_->setIcon(IconCache::arrowDownIcon());
     downBtn_->setIconSize(QSize(16, 16));
-    downBtn_->setToolTip(QStringLiteral("Move Down"));
+    downBtn_->setToolTip(QCoreApplication::translate("xsync", "Move Down"));
 
     connect(addCurBtn_, &QPushButton::clicked, this, [this]() { onAdd(currentPath_); });
     connect(addBtn, &QPushButton::clicked, this, [this]() { onAdd({}); });
@@ -164,7 +165,7 @@ void BookmarkManagerDialog::setupUi() {
 
     // Gridless 28px-row bookmarks table
     table_ = new QTableWidget(0, 2, this);
-    table_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Path")});
+    table_->setHorizontalHeaderLabels({QCoreApplication::translate("xsync", "Name"), QCoreApplication::translate("xsync", "Path")});
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -184,11 +185,11 @@ void BookmarkManagerDialog::setupUi() {
     // Clean 2-button dialog footer (uniform 30px dialog tier)
     auto* footer = new QHBoxLayout();
     footer->setSpacing(8);
-    openBtn_ = new QPushButton(QStringLiteral("Go To Path"), this);
+    openBtn_ = new QPushButton(QCoreApplication::translate("xsync", "Go To Path"), this);
     openBtn_->setObjectName(QStringLiteral("primaryBtn"));
     openBtn_->setProperty("variant", QStringLiteral("primary"));
     openBtn_->setProperty("btnSize", QStringLiteral("dialog"));
-    auto* closeBtn = new QPushButton(QStringLiteral("Close"), this);
+    auto* closeBtn = new QPushButton(QCoreApplication::translate("xsync", "Close"), this);
     closeBtn->setProperty("btnSize", QStringLiteral("dialog"));
 
     connect(openBtn_, &QPushButton::clicked, this, &BookmarkManagerDialog::onOpenSelected);
@@ -240,7 +241,7 @@ void BookmarkManagerDialog::onAdd(const QString& presetPath) {
     QString path = presetPath;
     QString name = path.isEmpty() ? QString() : baseNameAnyPath(path);
     if (name.isEmpty() && !path.isEmpty()) name = path;
-    if (!promptBookmarkEdit(this, QStringLiteral("Add Path Bookmark"), name, path)) return;
+    if (!promptBookmarkEdit(this, QCoreApplication::translate("xsync", "Add Path Bookmark"), name, path)) return;
 
     items_.push_back({name, path});
     persistTable();
@@ -251,7 +252,7 @@ void BookmarkManagerDialog::onEdit() {
     if (row < 0 || static_cast<size_t>(row) >= items_.size()) return;
     QString name = items_[static_cast<size_t>(row)].name;
     QString path = items_[static_cast<size_t>(row)].path;
-    if (!promptBookmarkEdit(this, QStringLiteral("Edit Path Bookmark"), name, path)) return;
+    if (!promptBookmarkEdit(this, QCoreApplication::translate("xsync", "Edit Path Bookmark"), name, path)) return;
 
     items_[static_cast<size_t>(row)] = {name, path};
     persistTable();

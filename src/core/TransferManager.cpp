@@ -6,6 +6,7 @@
 #include "core/SshClient.h"
 #include "core/TransferWorker.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -185,7 +186,7 @@ uint64_t TransferManager::enqueueTask(TransferTask task) {
     task.speedBytesPerSec = 0.0;
     task.errorMessage.clear();
     task.createdAt = QDateTime::currentDateTime();
-    task.statusMessage = QStringLiteral("Queued");
+    task.statusMessage = QCoreApplication::translate("xsync", "Queued");
 
     tasks_.push_back(task);
     emit taskAdded(task);
@@ -205,7 +206,7 @@ uint64_t TransferManager::enqueueDirectoryBatch(TransferTask dirTask) {
     batch.deleteSourceAfter = dirTask.deleteSourceAfter;
     batch.isScanning = true;
     batch.status = TransferStatus::Scanning;
-    batch.statusMessage = QStringLiteral("Scanning directory...");
+    batch.statusMessage = QCoreApplication::translate("xsync", "Scanning directory...");
     batch.createdAt = QDateTime::currentDateTime();
     batch.targetPaneId = dirTask.targetPaneId;
 
@@ -317,7 +318,7 @@ void TransferManager::startDirectoryScan(const TransferBatch& batch,
 
                 if (cancelFlag->load(std::memory_order_relaxed)) {
                     b.status = TransferStatus::Canceled;
-                    b.statusMessage = QStringLiteral("Canceled");
+                    b.statusMessage = QCoreApplication::translate("xsync", "Canceled");
                     b.finishedAt = QDateTime::currentDateTime();
                     emit batchUpdated(b);
                     enforceHistoryBound();
@@ -328,7 +329,7 @@ void TransferManager::startDirectoryScan(const TransferBatch& batch,
                 if (!sharedOutcome->ok) {
                     b.status = TransferStatus::Failed;
                     b.errorMessage = sharedOutcome->error;
-                    b.statusMessage = QStringLiteral("Scan failed: %1").arg(sharedOutcome->error);
+                    b.statusMessage = QCoreApplication::translate("xsync", "Scan failed: %1").arg(sharedOutcome->error);
                     b.finishedAt = QDateTime::currentDateTime();
                     emit batchUpdated(b);
                     emit logMessage(QStringLiteral("[Folder #%1] Failed to scan '%2': %3")
@@ -344,7 +345,7 @@ void TransferManager::startDirectoryScan(const TransferBatch& batch,
                     b.completedFiles = 0;
                     b.progressPercent = 100;
                     b.status = TransferStatus::Completed;
-                    b.statusMessage = QStringLiteral("Completed (empty folder)");
+                    b.statusMessage = QCoreApplication::translate("xsync", "Completed (empty folder)");
                     b.finishedAt = QDateTime::currentDateTime();
                     emit batchUpdated(b);
                     if (!b.targetPaneId.isEmpty()) emit paneRefreshRequested(b.targetPaneId);
@@ -381,7 +382,7 @@ void TransferManager::startDirectoryScan(const TransferBatch& batch,
                     child.protocolPreference = protoPref;
                     child.r2rPolicy = r2rPolicy;
                     child.status = startPaused ? TransferStatus::Paused : TransferStatus::Queued;
-                    child.statusMessage = startPaused ? QStringLiteral("Paused") : QStringLiteral("Queued");
+                    child.statusMessage = transferStatusToString(child.status);
                     child.createdAt = QDateTime::currentDateTime();
 
                     tasks_.push_back(child);
@@ -488,29 +489,29 @@ void TransferManager::recomputeBatchStats(uint64_t batchId, bool allowSourceDele
     if (active > 0) {
         b.status = TransferStatus::Running;
         b.statusMessage = failed > 0
-                              ? QStringLiteral("Transferring (%1/%2 files, %3 failed)")
+                              ? QCoreApplication::translate("xsync", "Transferring (%1/%2 files, %3 failed)")
                                     .arg(completed).arg(total).arg(failed)
-                              : QStringLiteral("Transferring (%1/%2 files)")
+                              : QCoreApplication::translate("xsync", "Transferring (%1/%2 files)")
                                     .arg(completed).arg(total);
     } else if (queued > 0) {
         b.status = TransferStatus::Queued;
-        b.statusMessage = QStringLiteral("Queued (%1/%2 files)").arg(completed).arg(total);
+        b.statusMessage = QCoreApplication::translate("xsync", "Queued (%1/%2 files)").arg(completed).arg(total);
     } else if (paused > 0) {
         b.status = TransferStatus::Paused;
-        b.statusMessage = QStringLiteral("Paused (%1/%2 done, %3 paused)")
+        b.statusMessage = QCoreApplication::translate("xsync", "Paused (%1/%2 done, %3 paused)")
                               .arg(completed).arg(total).arg(paused);
     } else if (failed > 0) {
         b.status = TransferStatus::Failed;
-        b.statusMessage = QStringLiteral("%1 failed / %2 files").arg(failed).arg(total);
+        b.statusMessage = QCoreApplication::translate("xsync", "%1 failed / %2 files").arg(failed).arg(total);
         if (!b.finishedAt.isValid()) b.finishedAt = QDateTime::currentDateTime();
     } else if (canceled > 0 && completed < total) {
         b.status = TransferStatus::Canceled;
-        b.statusMessage = QStringLiteral("Canceled (%1/%2 completed)").arg(completed).arg(total);
+        b.statusMessage = QCoreApplication::translate("xsync", "Canceled (%1/%2 completed)").arg(completed).arg(total);
         if (!b.finishedAt.isValid()) b.finishedAt = QDateTime::currentDateTime();
     } else {
         b.status = TransferStatus::Completed;
         b.progressPercent = 100;
-        b.statusMessage = QStringLiteral("Completed (%1 files)").arg(completed);
+        b.statusMessage = QCoreApplication::translate("xsync", "Completed (%1 files)").arg(completed);
         if (!b.finishedAt.isValid()) b.finishedAt = QDateTime::currentDateTime();
     }
 
@@ -554,7 +555,7 @@ void TransferManager::pauseTask(uint64_t taskId) {
     TransferTask& t = tasks_[static_cast<size_t>(idx)];
     if (t.status == TransferStatus::Queued) {
         t.status = TransferStatus::Paused;
-        t.statusMessage = QStringLiteral("Paused");
+        t.statusMessage = QCoreApplication::translate("xsync", "Paused");
         t.speedBytesPerSec = 0.0;
         emit taskUpdated(t);
         if (t.batchId > 0) recomputeBatchStats(t.batchId);
@@ -569,7 +570,7 @@ void TransferManager::resumeTask(uint64_t taskId) {
     if (t.status != TransferStatus::Paused) return;
 
     t.status = TransferStatus::Queued;
-    t.statusMessage = QStringLiteral("Queued");
+    t.statusMessage = QCoreApplication::translate("xsync", "Queued");
     emit taskUpdated(t);
     if (t.batchId > 0) {
         batchPausedByUser_.remove(t.batchId);
@@ -590,7 +591,7 @@ void TransferManager::cancelTask(uint64_t taskId) {
     TransferTask& t = tasks_[static_cast<size_t>(idx)];
     if (t.status == TransferStatus::Queued || t.status == TransferStatus::Paused) {
         t.status = TransferStatus::Canceled;
-        t.statusMessage = QStringLiteral("Canceled");
+        t.statusMessage = QCoreApplication::translate("xsync", "Canceled");
         t.speedBytesPerSec = 0.0;
         t.finishedAt = QDateTime::currentDateTime();
         emit taskUpdated(t);
@@ -650,7 +651,7 @@ void TransferManager::retryTask(uint64_t taskId) {
     t.transferredBytes = 0;
     t.speedBytesPerSec = 0.0;
     t.errorMessage.clear();
-    t.statusMessage = QStringLiteral("Queued (retry)");
+    t.statusMessage = QCoreApplication::translate("xsync", "Queued (retry)");
     t.finishedAt = QDateTime();
     emit taskUpdated(t);
     if (t.batchId > 0) {
@@ -756,7 +757,7 @@ void TransferManager::cancelAll() {
     for (TransferTask& t : tasks_) {
         if (t.status == TransferStatus::Queued || t.status == TransferStatus::Paused) {
             t.status = TransferStatus::Canceled;
-            t.statusMessage = QStringLiteral("Canceled");
+            t.statusMessage = QCoreApplication::translate("xsync", "Canceled");
             t.finishedAt = QDateTime::currentDateTime();
             emit taskUpdated(t);
         }
@@ -938,7 +939,7 @@ void TransferManager::scheduleNext() {
 
         TransferTask& t = tasks_[static_cast<size_t>(nextIdx)];
         t.status = TransferStatus::Negotiating;
-        t.statusMessage = QStringLiteral("Starting...");
+        t.statusMessage = QCoreApplication::translate("xsync", "Starting...");
         t.errorMessage.clear();
         TransferTask taskCopy = t;
 
@@ -1086,7 +1087,7 @@ void TransferManager::workerLoop(std::shared_ptr<std::atomic<bool>> exitedFlag) 
                         t.progressPercent = 100;
                         t.transferredBytes = std::max(t.totalBytes, t.transferredBytes);
                         t.errorMessage.clear();
-                        t.statusMessage = QStringLiteral("Done (%1)").arg(protocolToString(finalProto));
+                        t.statusMessage = QCoreApplication::translate("xsync", "Done (%1)").arg(protocolToString(finalProto));
                         t.finishedAt = QDateTime::currentDateTime();
                         emit logMessage(QStringLiteral("[Task #%1] Completed '%2' via %3")
                                             .arg(t.id)
@@ -1094,14 +1095,14 @@ void TransferManager::workerLoop(std::shared_ptr<std::atomic<bool>> exitedFlag) 
                                                  protocolToString(finalProto)));
                     } else if (paused) {
                         t.status = TransferStatus::Paused;
-                        t.statusMessage = QStringLiteral("Paused");
+                        t.statusMessage = QCoreApplication::translate("xsync", "Paused");
                         t.errorMessage.clear();
                         emit logMessage(QStringLiteral("[Task #%1] Paused '%2'")
                                             .arg(t.id)
                                             .arg(t.relativePath.isEmpty() ? t.itemName : t.relativePath));
                     } else if (canceled) {
                         t.status = TransferStatus::Canceled;
-                        t.statusMessage = QStringLiteral("Canceled");
+                        t.statusMessage = QCoreApplication::translate("xsync", "Canceled");
                         t.errorMessage.clear();
                         t.finishedAt = QDateTime::currentDateTime();
                         emit logMessage(QStringLiteral("[Task #%1] Canceled '%2'")
@@ -1110,7 +1111,7 @@ void TransferManager::workerLoop(std::shared_ptr<std::atomic<bool>> exitedFlag) 
                     } else {
                         t.status = TransferStatus::Failed;
                         t.errorMessage = err;
-                        t.statusMessage = QStringLiteral("Error: %1").arg(err);
+                        t.statusMessage = QCoreApplication::translate("xsync", "Error: %1").arg(err);
                         t.finishedAt = QDateTime::currentDateTime();
                         emit logMessage(QStringLiteral("[Task #%1] Failed '%2': %3")
                                             .arg(t.id)

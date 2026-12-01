@@ -4,6 +4,7 @@
 #include "ui/FilePane.h"
 #include "ui/IconCache.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QDrag>
 #include <QDragEnterEvent>
@@ -113,8 +114,8 @@ PaneTabWidget::PaneTabWidget(const QString& sideLabel,
     addLocalBtn_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     addLocalBtn_->setIcon(IconCache::plusIcon());
     addLocalBtn_->setIconSize(QSize(12, 12));
-    addLocalBtn_->setText(QStringLiteral("Local"));
-    addLocalBtn_->setToolTip(QStringLiteral("Open a new Local tab in %1 pane").arg(sideLabel_));
+    addLocalBtn_->setText(QCoreApplication::translate("xsync", "Local"));
+    addLocalBtn_->setToolTip(QCoreApplication::translate("xsync", "Open a new Local tab in %1 pane").arg(sideLabel_));
     connect(addLocalBtn_, &QToolButton::clicked, this, [this]() { openLocalTab(); });
 
     addRemoteBtn_ = new QToolButton(corner);
@@ -125,8 +126,8 @@ PaneTabWidget::PaneTabWidget(const QString& sideLabel,
     addRemoteBtn_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     addRemoteBtn_->setIcon(IconCache::plusIcon());
     addRemoteBtn_->setIconSize(QSize(12, 12));
-    addRemoteBtn_->setText(QStringLiteral("Remote"));
-    addRemoteBtn_->setToolTip(QStringLiteral("Open a registered Remote server tab in %1 pane").arg(sideLabel_));
+    addRemoteBtn_->setText(QCoreApplication::translate("xsync", "Remote"));
+    addRemoteBtn_->setToolTip(QCoreApplication::translate("xsync", "Open a registered Remote server tab in %1 pane").arg(sideLabel_));
 
     addRemoteMenu_ = new QMenu(addRemoteBtn_);
     connect(addRemoteMenu_, &QMenu::aboutToShow, this, &PaneTabWidget::populateAddRemoteMenu);
@@ -142,7 +143,7 @@ PaneTabWidget::PaneTabWidget(const QString& sideLabel,
 
 FilePane* PaneTabWidget::openLocalTab(const QString& path) {
     auto* pane = new FilePane(EndpointSpec::local(), transferMgr_, sessionStore_, path, this);
-    int idx = addTab(pane, IconCache::computerIcon(), QStringLiteral("Local"));
+    int idx = addTab(pane, IconCache::computerIcon(), QCoreApplication::translate("xsync", "Local"));
     setCurrentIndex(idx);
     connectTabTitle(pane);
     emit paneCreated(pane);
@@ -249,7 +250,7 @@ void PaneTabWidget::populateAddRemoteMenu() {
     if (sessionStore_) {
         const auto& list = sessionStore_->sessions();
         if (list.empty()) {
-            QAction* empty = addRemoteMenu_->addAction(QStringLiteral("(No saved remote hosts yet)"));
+            QAction* empty = addRemoteMenu_->addAction(QCoreApplication::translate("xsync", "(No saved remote hosts yet)"));
             empty->setEnabled(false);
         } else {
             // Group by session.group
@@ -271,7 +272,7 @@ void PaneTabWidget::populateAddRemoteMenu() {
         }
     }
     addRemoteMenu_->addSeparator();
-    QAction* mgr = addRemoteMenu_->addAction(QStringLiteral("Open Session Manager..."));
+    QAction* mgr = addRemoteMenu_->addAction(QCoreApplication::translate("xsync", "Open Session Manager..."));
     connect(mgr, &QAction::triggered, this, [this]() { emit openSessionManagerRequested(this); });
 }
 
