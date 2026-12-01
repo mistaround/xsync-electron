@@ -11,10 +11,17 @@
 #include "ui/ThemeManager.h"
 #include "ui/TransferQueueWidget.h"
 
+#include <QCoreApplication>
 #include <QApplication>
+#include <QActionGroup>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -25,6 +32,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -48,7 +56,7 @@ MainWindow::MainWindow(SessionStore* sessionStore,
       transferMgr_(transferMgr),
       windowFactory_(std::move(windowFactory)) {
     setAttribute(Qt::WA_DeleteOnClose);
-    setWindowTitle(QStringLiteral("xsync — Lightweight rsync / SFTP / SCP Client"));
+    setWindowTitle(QCoreApplication::translate("xsync", "xsync — Lightweight rsync / SFTP / SCP Client"));
     setWindowIcon(IconCache::appIcon());
     resize(1340, 840);
 
@@ -86,7 +94,7 @@ MainWindow::MainWindow(SessionStore* sessionStore,
     }
 
     const EndpointCapabilities localCaps = ProtocolNegotiator::probeLocal();
-    appendLog(QStringLiteral("xsync ready | Local capabilities: %1 | Strategy: rsync → SFTP → SCP | Drag&Drop & Ctrl+C/V enabled")
+    appendLog(tr("xsync ready | Local capabilities: %1 | Strategy: automatic by file size | Drag&Drop & Ctrl+C/V enabled")
                   .arg(localCaps.summaryBadge()));
 
     ramTimer_ = new QTimer(this);
@@ -97,11 +105,98 @@ MainWindow::MainWindow(SessionStore* sessionStore,
 
 MainWindow::~MainWindow() = default;
 
+void MainWindow::closeEvent(QCloseEvent* event) {
+    QMainWindow::closeEvent(event);
+    if (!event->isAccepted()) return;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (widget != this && widget->isVisible() && qobject_cast<MainWindow*>(widget)) return;
+    }
+    saveWorkspace();
+}
+
+void MainWindow::saveWorkspace() const {
+    if (!sessionStore_) return;
+    const QDir directory = QFileInfo(sessionStore_->storagePath()).absoluteDir();
+    QSettings settings(directory.filePath(QStringLiteral("workspace.ini")), QSettings::IniFormat);
+    QJsonObject workspace;
+    workspace.insert(QStringLiteral("activeSide"), rightTabs_->indexOf(lastActivePane_) >= 0 ? 1 : 0);
+    for (PaneTabWidget* side : {leftTabs_, rightTabs_}) {
+        QJsonArray tabs;
+        int current = 0;
+        for (int i = 0; i < side->count(); ++i) {
+            auto* pane = qobject_cast<FilePane*>(side->widget(i));
+            if (!pane) continue;
+            const auto& endpoint = pane->endpoint();
+            QString id;
+            if (endpoint.isRemote()) {
+                id = endpoint.session.id;
+                if (id.isEmpty() || !sessionStore_->findById(id)) continue;
+            }
+            if (side->currentIndex() == i) current = tabs.size();
+            tabs.append(QJsonObject{{QStringLiteral("session"), id},
+                                    {QStringLiteral("path"), pane->workspacePath()}});
+        }
+        const QString key = side == leftTabs_ ? QStringLiteral("left") : QStringLiteral("right");
+        workspace.insert(key, QJsonObject{{QStringLiteral("tabs"), tabs}, {QStringLiteral("current"), current}});
+    }
+    settings.setValue(QStringLiteral("workspace"), QJsonDocument(workspace).toJson(QJsonDocument::Compact));
+    settings.sync();
+}
+
+void MainWindow::restoreWorkspace() {
+    if (!sessionStore_) return;
+    const QDir directory = QFileInfo(sessionStore_->storagePath()).absoluteDir();
+    const QSettings settings(directory.filePath(QStringLiteral("workspace.ini")), QSettings::IniFormat);
+    const auto workspace = QJsonDocument::fromJson(settings.value(QStringLiteral("workspace")).toByteArray()).object();
+    bool restored = false;
+    for (PaneTabWidget* side : {leftTabs_, rightTabs_}) {
+        const QString key = side == leftTabs_ ? QStringLiteral("left") : QStringLiteral("right");
+        const auto savedSide = workspace.value(key).toObject();
+        const auto tabs = savedSide.value(QStringLiteral("tabs")).toArray();
+        const int current = savedSide.value(QStringLiteral("current")).toInt();
+        FilePane* selected = nullptr;
+        QSet<FilePane*> matched;
+        for (int i = 0; i < tabs.size(); ++i) {
+            const auto tab = tabs[i].toObject();
+            if (tab.isEmpty()) continue;
+            const QString id = tab.value(QStringLiteral("session")).toString();
+            const QString path = tab.value(QStringLiteral("path")).toString();
+            FilePane* match = nullptr;
+            for (int j = 0; j < side->count(); ++j) {
+                auto* pane = qobject_cast<FilePane*>(side->widget(j));
+                if (pane && !matched.contains(pane) && pane->endpoint().session.id == id &&
+                    pane->workspacePath() == path) {
+                    match = pane;
+                    break;
+                }
+            }
+            if (!match && id.isEmpty()) {
+                match = side->openLocalTab(path);
+            } else if (!match) {
+                const auto profile = sessionStore_->findById(id);
+                if (profile && profile->isValid()) match = side->openRemoteTab(*profile, path);
+            }
+            if (match) {
+                matched.insert(match);
+                restored = true;
+                if (!selected || i == current) selected = match;
+            }
+        }
+        if (selected) side->setCurrentWidget(selected);
+    }
+    if (restored) {
+        auto* side = workspace.value(QStringLiteral("activeSide")).toInt() == 1 ? rightTabs_ : leftTabs_;
+        if (auto* pane = side->currentFilePane()) pane->focusFileList();
+    } else {
+        statusBar()->showMessage(tr("No saved workspace to restore."), 3000);
+    }
+}
+
 void MainWindow::setupMenus() {
-    auto* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
-    fileMenu->addAction(QStringLiteral("Session Manager..."), QKeySequence(QStringLiteral("Ctrl+O")),
+    auto* fileMenu = menuBar()->addMenu(QCoreApplication::translate("xsync", "&File"));
+    fileMenu->addAction(QCoreApplication::translate("xsync", "Session Manager..."), QKeySequence(QStringLiteral("Ctrl+O")),
                         this, [this]() { openSessionManager(); });
-    fileMenu->addAction(QStringLiteral("Register New Host..."), QKeySequence(QStringLiteral("Ctrl+Shift+H")),
+    fileMenu->addAction(QCoreApplication::translate("xsync", "Register New Host..."), QKeySequence(QStringLiteral("Ctrl+Shift+H")),
                         this, [this]() {
                             if (!sessionStore_) return;
                             SessionEditDialog dlg(SessionProfile::createNew(), sessionStore_->groups(), this);
@@ -109,70 +204,71 @@ void MainWindow::setupMenus() {
                                 sessionStore_->upsertSession(dlg.profile());
                             }
                         });
+    fileMenu->addAction(tr("Restore Last Workspace"), this, &MainWindow::restoreWorkspace);
     fileMenu->addSeparator();
-    fileMenu->addAction(QStringLiteral("New Window"), QKeySequence::New, this, [this]() {
+    fileMenu->addAction(QCoreApplication::translate("xsync", "New Window"), QKeySequence::New, this, [this]() {
         if (windowFactory_) windowFactory_(nullptr);
     });
-    fileMenu->addAction(QStringLiteral("New Local Tab (Active Side)"), QKeySequence::AddTab, this, [this]() {
+    fileMenu->addAction(QCoreApplication::translate("xsync", "New Local Tab (Active Side)"), QKeySequence::AddTab, this, [this]() {
         PaneTabWidget* target = (lastActivePane_ && rightTabs_->indexOf(lastActivePane_) >= 0)
                                     ? rightTabs_
                                     : leftTabs_;
         target->openLocalTab();
     });
     fileMenu->addSeparator();
-    fileMenu->addAction(QStringLiteral("Close Window"), QKeySequence::Close, this, &QWidget::close);
-    fileMenu->addAction(QStringLiteral("Quit All Windows"), QKeySequence::Quit, qApp, &QApplication::quit);
+    fileMenu->addAction(QCoreApplication::translate("xsync", "Close Window"), QKeySequence::Close, this, &QWidget::close);
+    fileMenu->addAction(QCoreApplication::translate("xsync", "Quit All Windows"), QKeySequence::Quit, qApp, &QApplication::closeAllWindows);
 
-    auto* editMenu = menuBar()->addMenu(QStringLiteral("&Edit"));
-    editMenu->addAction(QStringLiteral("Copy Selected"), this, [this]() {
+    auto* editMenu = menuBar()->addMenu(QCoreApplication::translate("xsync", "&Edit"));
+    editMenu->addAction(QCoreApplication::translate("xsync", "Copy Selected"), this, [this]() {
         if (FilePane* p = activePane()) p->copySelection(false);
     });
-    editMenu->addAction(QStringLiteral("Cut Selected"), this, [this]() {
+    editMenu->addAction(QCoreApplication::translate("xsync", "Cut Selected"), this, [this]() {
         if (FilePane* p = activePane()) p->copySelection(true);
     });
-    editMenu->addAction(QStringLiteral("Paste into Active Pane"), this, [this]() {
+    editMenu->addAction(QCoreApplication::translate("xsync", "Paste into Active Pane"), this, [this]() {
         if (FilePane* p = activePane()) p->pasteClipboard();
     });
     editMenu->addSeparator();
-    editMenu->addAction(QStringLiteral("New Folder..."), QKeySequence(QStringLiteral("Ctrl+Shift+N")),
+    editMenu->addAction(QCoreApplication::translate("xsync", "New Folder..."), QKeySequence(QStringLiteral("Ctrl+Shift+N")),
                         this, [this]() {
                             if (FilePane* p = activePane()) p->createNewFolder();
                         });
-    editMenu->addAction(QStringLiteral("Rename"), this, [this]() {
+    editMenu->addAction(QCoreApplication::translate("xsync", "Rename"), this, [this]() {
         if (FilePane* p = activePane()) p->renameSelected();
     });
-    editMenu->addAction(QStringLiteral("Delete"), this, [this]() {
+    editMenu->addAction(QCoreApplication::translate("xsync", "Delete"), this, [this]() {
         if (FilePane* p = activePane()) p->deleteSelected();
     });
 
-    auto* transferMenu = menuBar()->addMenu(QStringLiteral("&Transfer"));
-    transferMenu->addAction(QStringLiteral("Transfer Selected to Opposite Pane"),
+    auto* transferMenu = menuBar()->addMenu(QCoreApplication::translate("xsync", "&Transfer"));
+    transferMenu->addAction(QCoreApplication::translate("xsync", "Transfer Selected to Opposite Pane"),
                             QKeySequence(QStringLiteral("Ctrl+Return")),
                             this, &MainWindow::onTransferSelectedClicked);
-    transferMenu->addAction(QStringLiteral("Retry All Failed"), this, [this]() {
+    transferMenu->addAction(QCoreApplication::translate("xsync", "Retry All Failed"), this, [this]() {
         if (transferMgr_) transferMgr_->retryAllFailed();
     });
-    transferMenu->addAction(QStringLiteral("Clear Completed History"), this, [this]() {
+    transferMenu->addAction(QCoreApplication::translate("xsync", "Clear Completed History"), this, [this]() {
         if (transferMgr_) transferMgr_->clearFinished();
     });
 
-    auto* bmMenu = menuBar()->addMenu(QStringLiteral("&Bookmarks"));
-    bmMenu->addAction(QStringLiteral("Bookmark Current Path..."), QKeySequence(QStringLiteral("Ctrl+D")),
+    auto* bmMenu = menuBar()->addMenu(QCoreApplication::translate("xsync", "&Bookmarks"));
+    bmMenu->addAction(QCoreApplication::translate("xsync", "Bookmark Current Path..."), QKeySequence(QStringLiteral("Ctrl+D")),
                       this, [this]() {
                           if (FilePane* p = activePane()) p->bookmarkPath(p->currentPath());
                       });
-    bmMenu->addAction(QStringLiteral("Show Host Bookmarks"), this, [this]() {
+    bmMenu->addAction(QCoreApplication::translate("xsync", "Show Host Bookmarks"), this, [this]() {
         if (FilePane* p = activePane()) p->showBookmarksMenu();
     });
-    bmMenu->addAction(QStringLiteral("Manage Host Bookmarks..."), this, [this]() {
+    bmMenu->addAction(QCoreApplication::translate("xsync", "Manage Host Bookmarks..."), this, [this]() {
         if (FilePane* p = activePane()) p->openBookmarkManager();
     });
 
-    auto* viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
-    viewMenu->addAction(QStringLiteral("Refresh Active Pane"), QKeySequence::Refresh, this, [this]() {
+    auto* viewMenu = menuBar()->addMenu(QCoreApplication::translate("xsync", "&View"));
+    viewMenu->addAction(QCoreApplication::translate("xsync", "Refresh Active Pane"), QKeySequence::Refresh, this, [this]() {
         if (FilePane* p = activePane()) p->refresh();
     });
-    showHiddenAct_ = viewMenu->addAction(QStringLiteral("Show Hidden Files"));
+    showHiddenAct_ = viewMenu->addAction(QCoreApplication::translate("xsync", "Show Hidden Files"));
     showHiddenAct_->setCheckable(true);
     showHiddenAct_->setChecked(true);
     showHiddenAct_->setShortcut(QKeySequence(QStringLiteral("Ctrl+H")));
@@ -186,43 +282,62 @@ void MainWindow::setupMenus() {
     });
 
     viewMenu->addSeparator();
-    darkThemeAct_ = viewMenu->addAction(QStringLiteral("Dark Theme"));
+    darkThemeAct_ = viewMenu->addAction(QCoreApplication::translate("xsync", "Dark Theme"));
     darkThemeAct_->setCheckable(true);
     darkThemeAct_->setChecked(ThemeManager::isDark());
     connect(darkThemeAct_, &QAction::toggled, this, &MainWindow::applyTheme);
 
+    auto* languages = viewMenu->addMenu(tr("Language"));
+    auto* languageGroup = new QActionGroup(languages);
+    QSettings localeSettings(QStringLiteral("xsync"), QStringLiteral("xsync"));
+    const auto locale = localeSettings.value(QStringLiteral("ui/language"), QStringLiteral("en")).toString();
+    for (const auto& choice : {qMakePair(QStringLiteral("en"), QStringLiteral("English")),
+                               qMakePair(QStringLiteral("zh_CN"), QStringLiteral("简体中文"))}) {
+        auto* action = languages->addAction(choice.second);
+        action->setCheckable(true);
+        action->setChecked(choice.first == locale);
+        languageGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, language = choice.first]() {
+            QSettings settings(QStringLiteral("xsync"), QStringLiteral("xsync"));
+            const auto previous = settings.value(QStringLiteral("ui/language"), QStringLiteral("en")).toString();
+            if (previous == language) return;
+            settings.setValue(QStringLiteral("ui/language"), language);
+            QMessageBox::information(this, tr("Language"), tr("Restart xsync to apply the language change."));
+        });
+    }
+
     viewMenu->addSeparator();
-    viewMenu->addAction(QStringLiteral("Trim Process Memory / Release Caches"),
+    viewMenu->addAction(QCoreApplication::translate("xsync", "Trim Process Memory / Release Caches"),
                         this, &MainWindow::onTrimMemory);
 
-    auto* helpMenu = menuBar()->addMenu(QStringLiteral("&Help"));
-    helpMenu->addAction(QStringLiteral("About xsync..."), this, &MainWindow::showAboutDialog);
+    auto* helpMenu = menuBar()->addMenu(QCoreApplication::translate("xsync", "&Help"));
+    helpMenu->addAction(QCoreApplication::translate("xsync", "About xsync..."), this, &MainWindow::showAboutDialog);
 }
 
 void MainWindow::setupToolbar() {
-    auto* tb = addToolBar(QStringLiteral("Main"));
+    auto* tb = addToolBar(QCoreApplication::translate("xsync", "Main"));
     tb->setMovable(false);
     tb->setIconSize(QSize(16, 16));
     tb->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 
-    QAction* actSessions = tb->addAction(IconCache::serverIcon(), QStringLiteral("Sessions"));
-    actSessions->setToolTip(QStringLiteral("Open Session Manager (Ctrl+O)"));
+    QAction* actSessions = tb->addAction(IconCache::serverIcon(), QCoreApplication::translate("xsync", "Sessions"));
+    actSessions->setToolTip(QCoreApplication::translate("xsync", "Open Session Manager (Ctrl+O)"));
     connect(actSessions, &QAction::triggered, this, [this]() { openSessionManager(); });
 
-    QAction* actNewWin = tb->addAction(IconCache::newWindowIcon(), QStringLiteral("New Window"));
-    actNewWin->setToolTip(QStringLiteral("Open an independent xsync window for multi-window transfers (Ctrl+N)"));
+    QAction* actNewWin = tb->addAction(IconCache::newWindowIcon(), QCoreApplication::translate("xsync", "New Window"));
+    actNewWin->setToolTip(QCoreApplication::translate("xsync", "Open an independent xsync window for multi-window transfers (Ctrl+N)"));
     connect(actNewWin, &QAction::triggered, this, [this]() {
         if (windowFactory_) windowFactory_(nullptr);
     });
 
     tb->addSeparator();
 
-    QAction* actTransfer = tb->addAction(IconCache::transferIcon(), QStringLiteral("Transfer"));
-    actTransfer->setToolTip(QStringLiteral("Transfer selected items to the opposite pane (Ctrl+Enter)"));
+    QAction* actTransfer = tb->addAction(IconCache::transferIcon(), QCoreApplication::translate("xsync", "Transfer"));
+    actTransfer->setToolTip(QCoreApplication::translate("xsync", "Transfer selected items to the opposite pane (Ctrl+Enter)"));
     connect(actTransfer, &QAction::triggered, this, &MainWindow::onTransferSelectedClicked);
 
-    QAction* actRefresh = tb->addAction(IconCache::refreshIcon(), QStringLiteral("Refresh"));
-    actRefresh->setToolTip(QStringLiteral("Refresh active pane (F5)"));
+    QAction* actRefresh = tb->addAction(IconCache::refreshIcon(), QCoreApplication::translate("xsync", "Refresh"));
+    actRefresh->setToolTip(QCoreApplication::translate("xsync", "Refresh active pane (F5)"));
     connect(actRefresh, &QAction::triggered, this, [this]() {
         if (FilePane* p = activePane()) p->refresh();
     });
@@ -240,7 +355,7 @@ void MainWindow::setupToolbar() {
         combo->setMinimumWidth(std::max(floorWidth, maxAdv + 52));
     };
 
-    auto* protoLbl = new QLabel(QStringLiteral("Protocol:"), tb);
+    auto* protoLbl = new QLabel(QCoreApplication::translate("xsync", "Protocol:"), tb);
     protoLbl->setObjectName(QStringLiteral("toolbarLabel"));
     tb->addWidget(protoLbl);
 
@@ -255,12 +370,12 @@ void MainWindow::setupToolbar() {
     protoPrefCombo_->addItem(protocolPreferenceToString(ProtocolPreference::Scp),
                              static_cast<int>(ProtocolPreference::Scp));
     fitComboWidth(protoPrefCombo_, 220);
-    protoPrefCombo_->setToolTip(QStringLiteral("Default protocol negotiation priority"));
+    protoPrefCombo_->setToolTip(QCoreApplication::translate("xsync", "Default protocol negotiation priority"));
     tb->addWidget(protoPrefCombo_);
 
-    auto* r2rLbl = new QLabel(QStringLiteral("R2R:"), tb);
+    auto* r2rLbl = new QLabel(QCoreApplication::translate("xsync", "R2R:"), tb);
     r2rLbl->setObjectName(QStringLiteral("toolbarLabel"));
-    r2rLbl->setToolTip(QStringLiteral("Routing strategy for Remote-to-Remote transfers"));
+    r2rLbl->setToolTip(QCoreApplication::translate("xsync", "Routing strategy for Remote-to-Remote transfers"));
     tb->addWidget(r2rLbl);
 
     r2rPolicyCombo_ = new QComboBox(tb);
@@ -272,16 +387,16 @@ void MainWindow::setupToolbar() {
     r2rPolicyCombo_->addItem(r2rPolicyToString(RemoteToRemotePolicy::DirectOnly),
                              static_cast<int>(RemoteToRemotePolicy::DirectOnly));
     fitComboWidth(r2rPolicyCombo_, 182);
-    r2rPolicyCombo_->setToolTip(QStringLiteral("Routing strategy for Remote-to-Remote transfers"));
+    r2rPolicyCombo_->setToolTip(QCoreApplication::translate("xsync", "Routing strategy for Remote-to-Remote transfers"));
     tb->addWidget(r2rPolicyCombo_);
 }
 
 void MainWindow::setupQuickConnectBar() {
-    auto* qcBar = addToolBar(QStringLiteral("Quick Connect"));
+    auto* qcBar = addToolBar(QCoreApplication::translate("xsync", "Quick Connect"));
     qcBar->setMovable(false);
     insertToolBarBreak(qcBar);
 
-    auto* titleLbl = new QLabel(QStringLiteral("Quick Connect"), qcBar);
+    auto* titleLbl = new QLabel(QCoreApplication::translate("xsync", "Quick Connect"), qcBar);
     titleLbl->setObjectName(QStringLiteral("toolbarTitle"));
     qcBar->addWidget(titleLbl);
 
@@ -290,16 +405,16 @@ void MainWindow::setupQuickConnectBar() {
     qcDivider->setFixedSize(1, 18);
     qcBar->addWidget(qcDivider);
 
-    auto* hostLbl = new QLabel(QStringLiteral("Host:"), qcBar);
+    auto* hostLbl = new QLabel(QCoreApplication::translate("xsync", "Host:"), qcBar);
     hostLbl->setObjectName(QStringLiteral("toolbarLabel"));
     qcBar->addWidget(hostLbl);
     qcHostEdit_ = new QLineEdit(qcBar);
-    qcHostEdit_->setPlaceholderText(QStringLiteral("192.168.1.10 / host"));
+    qcHostEdit_->setPlaceholderText(tr("192.168.1.10 / host"));
     qcHostEdit_->setMinimumWidth(115);
     qcHostEdit_->setMaximumWidth(190);
     qcBar->addWidget(qcHostEdit_);
 
-    auto* portLbl = new QLabel(QStringLiteral("Port:"), qcBar);
+    auto* portLbl = new QLabel(QCoreApplication::translate("xsync", "Port:"), qcBar);
     portLbl->setObjectName(QStringLiteral("toolbarLabel"));
     qcBar->addWidget(portLbl);
     qcPortSpin_ = new QSpinBox(qcBar);
@@ -311,7 +426,7 @@ void MainWindow::setupQuickConnectBar() {
         std::max(86, qcPortSpin_->fontMetrics().horizontalAdvance(QStringLiteral("65535")) + 44));
     qcBar->addWidget(qcPortSpin_);
 
-    auto* userLbl = new QLabel(QStringLiteral("User:"), qcBar);
+    auto* userLbl = new QLabel(QCoreApplication::translate("xsync", "User:"), qcBar);
     userLbl->setObjectName(QStringLiteral("toolbarLabel"));
     qcBar->addWidget(userLbl);
     qcUserEdit_ = new QLineEdit(qcBar);
@@ -320,21 +435,21 @@ void MainWindow::setupQuickConnectBar() {
     qcUserEdit_->setMaximumWidth(120);
     qcBar->addWidget(qcUserEdit_);
 
-    auto* passLbl = new QLabel(QStringLiteral("Pass:"), qcBar);
+    auto* passLbl = new QLabel(QCoreApplication::translate("xsync", "Pass:"), qcBar);
     passLbl->setObjectName(QStringLiteral("toolbarLabel"));
     qcBar->addWidget(passLbl);
     qcPassEdit_ = new QLineEdit(qcBar);
     qcPassEdit_->setEchoMode(QLineEdit::Password);
-    qcPassEdit_->setPlaceholderText(QStringLiteral("Empty = SSH Agent"));
+    qcPassEdit_->setPlaceholderText(QCoreApplication::translate("xsync", "Empty = SSH Agent"));
     qcPassEdit_->setMinimumWidth(90);
     qcPassEdit_->setMaximumWidth(140);
     qcBar->addWidget(qcPassEdit_);
 
-    auto* leftBtn = new QPushButton(QStringLiteral("Open Left"), qcBar);
-    auto* rightBtn = new QPushButton(QStringLiteral("Open Right"), qcBar);
+    auto* leftBtn = new QPushButton(QCoreApplication::translate("xsync", "Open Left"), qcBar);
+    auto* rightBtn = new QPushButton(QCoreApplication::translate("xsync", "Open Right"), qcBar);
     rightBtn->setObjectName(QStringLiteral("primaryBtn"));
     rightBtn->setProperty("variant", QStringLiteral("primary"));
-    auto* saveBtn = new QPushButton(QStringLiteral("Save Host"), qcBar);
+    auto* saveBtn = new QPushButton(QCoreApplication::translate("xsync", "Save Host"), qcBar);
 
     connect(leftBtn, &QPushButton::clicked, this, [this]() { openQuickConnect(false); });
     connect(rightBtn, &QPushButton::clicked, this, [this]() { openQuickConnect(true); });
@@ -367,8 +482,8 @@ void MainWindow::setupCentralWorkspace() {
     // Top: Dual-pane multi-tab workspace
     auto* paneSplit = new QSplitter(Qt::Horizontal, vertSplit);
     paneSplit->setHandleWidth(5);
-    leftTabs_ = new PaneTabWidget(QStringLiteral("Left"), sessionStore_, transferMgr_, paneSplit);
-    rightTabs_ = new PaneTabWidget(QStringLiteral("Right"), sessionStore_, transferMgr_, paneSplit);
+    leftTabs_ = new PaneTabWidget(QCoreApplication::translate("xsync", "Left"), sessionStore_, transferMgr_, paneSplit);
+    rightTabs_ = new PaneTabWidget(QCoreApplication::translate("xsync", "Right"), sessionStore_, transferMgr_, paneSplit);
     leftTabs_->setTabTransferPeer(rightTabs_);
     rightTabs_->setTabTransferPeer(leftTabs_);
 
@@ -392,8 +507,8 @@ void MainWindow::setupCentralWorkspace() {
     // Strict upper bound on log lines -> physically prevents memory growth over months of use
     logView_->setMaximumBlockCount(kMaxLogLines);
 
-    bottomTabs->addTab(queueWidget_, QStringLiteral("Transfer Queue"));
-    bottomTabs->addTab(logView_, QStringLiteral("Activity Log"));
+    bottomTabs->addTab(queueWidget_, QCoreApplication::translate("xsync", "Transfer Queue"));
+    bottomTabs->addTab(logView_, QCoreApplication::translate("xsync", "Activity Log"));
 
     vertSplit->addWidget(paneSplit);
     vertSplit->addWidget(bottomTabs);
@@ -404,12 +519,12 @@ void MainWindow::setupCentralWorkspace() {
 }
 
 void MainWindow::setupStatusBar() {
-    selectionStatusLabel_ = new QLabel(QStringLiteral("Ready — Drag & Drop or Ctrl+C / Ctrl+V supported"), this);
-    transferStatusLabel_ = new QLabel(QStringLiteral("Idle"), this);
+    selectionStatusLabel_ = new QLabel(QCoreApplication::translate("xsync", "Ready — Drag & Drop or Ctrl+C / Ctrl+V supported"), this);
+    transferStatusLabel_ = new QLabel(QCoreApplication::translate("xsync", "Idle"), this);
 
-    ramStatusLabel_ = new QLabel(QStringLiteral("RAM: -- MB"), this);
+    ramStatusLabel_ = new QLabel(QCoreApplication::translate("xsync", "RAM: -- MB"), this);
     ramStatusLabel_->setObjectName(QStringLiteral("ramBadge"));
-    ramStatusLabel_->setToolTip(QStringLiteral("Live process resident memory (click View -> Trim Memory to compact)"));
+    ramStatusLabel_->setToolTip(QCoreApplication::translate("xsync", "Live process resident memory (click View -> Trim Memory to compact)"));
 
     statusBar()->addWidget(selectionStatusLabel_, 1);
     statusBar()->addPermanentWidget(transferStatusLabel_);
@@ -432,9 +547,9 @@ void MainWindow::wirePane(FilePane* pane) {
             [this](FilePane* srcPane, const std::vector<FileEntry>& entries) {
                 FilePane* dstPane = oppositePane(srcPane);
                 if (!dstPane) return;
-                if (dstPane->endpoint().isRemote() && !dstPane->isConnected()) {
-                    QMessageBox::warning(this, QStringLiteral("Not Connected"),
-                                         QStringLiteral("Target remote pane is not connected yet."));
+                if (!dstPane->isConnected()) {
+                    QMessageBox::warning(this, QCoreApplication::translate("xsync", "Not Connected"),
+                                         QCoreApplication::translate("xsync", "Target remote pane is not connected yet."));
                     return;
                 }
                 enqueueEntriesTransfer(srcPane->endpoint(), entries, false, dstPane, dstPane->currentPath());
@@ -472,9 +587,9 @@ void MainWindow::enqueueEntriesTransfer(const EndpointSpec& srcEp,
                                         FilePane* destPane,
                                         const QString& targetDir) {
     if (!transferMgr_ || !destPane || entries.empty()) return;
-    if (destPane->endpoint().isRemote() && !destPane->isConnected()) {
-        QMessageBox::warning(this, QStringLiteral("Target Not Connected"),
-                             QStringLiteral("Cannot transfer into a disconnected remote pane."));
+    if (!destPane->isConnected()) {
+        QMessageBox::warning(this, QCoreApplication::translate("xsync", "Target Not Connected"),
+                             QCoreApplication::translate("xsync", "Cannot transfer into a disconnected remote pane."));
         return;
     }
 
@@ -482,6 +597,7 @@ void MainWindow::enqueueEntriesTransfer(const EndpointSpec& srcEp,
     const auto globalR2R = static_cast<RemoteToRemotePolicy>(r2rPolicyCombo_->currentData().toInt());
 
     const QString dstDir = targetDir.isEmpty() ? destPane->currentPath() : targetDir;
+    if (dstDir.isEmpty()) return;
 
     for (const FileEntry& e : entries) {
         TransferTask task;
@@ -563,8 +679,8 @@ void MainWindow::openQuickConnect(bool openInRight) {
     p.authType = p.password.isEmpty() ? AuthType::SshAgent : AuthType::Password;
     p.name = p.host;
     if (!p.isValid()) {
-        QMessageBox::warning(this, QStringLiteral("Quick Connect"),
-                             QStringLiteral("Please enter Host and Username."));
+        QMessageBox::warning(this, QCoreApplication::translate("xsync", "Quick Connect"),
+                             QCoreApplication::translate("xsync", "Please enter Host and Username."));
         return;
     }
     if (openInRight) rightTabs_->openRemoteTab(p);
@@ -584,7 +700,7 @@ void MainWindow::saveQuickConnectHost() {
     SessionEditDialog dlg(p, sessionStore_->groups(), this);
     if (dlg.exec() == QDialog::Accepted) {
         sessionStore_->upsertSession(dlg.profile());
-        appendLog(QStringLiteral("Saved remote host '%1'").arg(dlg.profile().displayTitle()));
+        appendLog(QCoreApplication::translate("xsync", "Saved remote host '%1'").arg(dlg.profile().displayTitle()));
     }
 }
 
@@ -593,7 +709,7 @@ void MainWindow::onTransferSelectedClicked() {
     if (!src) return;
     const auto sel = src->selectedEntries();
     if (sel.empty()) {
-        statusBar()->showMessage(QStringLiteral("Select one or more files/folders first."), 3000);
+        statusBar()->showMessage(QCoreApplication::translate("xsync", "Select one or more files/folders first."), 3000);
         return;
     }
     FilePane* dst = oppositePane(src);
@@ -607,7 +723,7 @@ void MainWindow::onTrimMemory() {
     }
     MemoryStats::trimProcessMemory();
     updateStatusStats();
-    appendLog(QStringLiteral("Trimmed process caches; current RSS: %1 MB")
+    appendLog(QCoreApplication::translate("xsync", "Trimmed process caches; current RSS: %1 MB")
                   .arg(MemoryStats::currentRssMegabytes(), 0, 'f', 1));
 }
 
@@ -630,30 +746,30 @@ void MainWindow::updateStatusStats() {
         const int failed = transferMgr_->failedCount();
         const double speed = transferMgr_->aggregateSpeedBytesPerSec();
         if (active > 0 || queued > 0 || failed > 0) {
-            QString text = QStringLiteral("Active: %1 | Queued: %2 | Speed: %3")
+            QString text = QCoreApplication::translate("xsync", "Active: %1 | Queued: %2 | Speed: %3")
                                .arg(active)
                                .arg(queued)
                                .arg(formatSpeed(speed));
-            if (failed > 0) text += QStringLiteral(" | Failed: %1").arg(failed);
+            if (failed > 0) text += QCoreApplication::translate("xsync", " | Failed: %1").arg(failed);
             transferStatusLabel_->setText(text);
         } else {
-            transferStatusLabel_->setText(QStringLiteral("Queue Idle"));
+            transferStatusLabel_->setText(QCoreApplication::translate("xsync", "Queue Idle"));
         }
     }
     ramStatusLabel_->setText(
-        QStringLiteral("RAM: %1 MB").arg(MemoryStats::currentRssMegabytes(), 0, 'f', 1));
+        QCoreApplication::translate("xsync", "RAM: %1 MB").arg(MemoryStats::currentRssMegabytes(), 0, 'f', 1));
 }
 
 void MainWindow::showAboutDialog() {
     const EndpointCapabilities local = ProtocolNegotiator::probeLocal();
     QMessageBox::about(
         this,
-        QStringLiteral("About xsync"),
-        QStringLiteral(
+        QCoreApplication::translate("xsync", "About xsync"),
+        tr(
             "<h3>xsync 1.0.3</h3>"
             "<p>Lightweight, leak-free native C++17 / Qt6 alternative to Xftp.</p>"
             "<ul>"
-            "<li><b>Protocols:</b> Auto-negotiates <b>rsync</b> (if both sides have it) → <b>SFTP</b> → <b>SCP</b></li>"
+            "<li><b>Protocols:</b> Uses <b>SFTP</b> for small files and prefers <b>rsync</b> for large files when available.</li>"
             "<li><b>Remote ↔ Remote:</b> Direct server-to-server rsync/scp with automatic fallback to zero-disk 256 KiB streaming relay</li>"
             "<li><b>Productivity:</b> Multi-window, multi-tab panes, Explorer Drag & Drop, Ctrl+C / Ctrl+V</li>"
             "<li><b>Engine:</b> Qt %1 + libssh2 %2 + OpenSSL</li>"

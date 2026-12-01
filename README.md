@@ -2,12 +2,12 @@
 
 轻量级、零内存泄漏的原生 C++17 / Qt6 Widgets 文件传输工具，专为替代容易内存膨胀变卡的 Xftp 而设计。
 
-A lightweight, leak-free native C++17 / Qt6 Widgets alternative to Xftp supporting Local ↔ Remote and Remote ↔ Remote transfers with automatic `rsync → SFTP → SCP` protocol negotiation.
+A lightweight, leak-free native C++17 / Qt6 Widgets alternative to Xftp supporting Local ↔ Remote and Remote ↔ Remote transfers with automatic protocol negotiation.
 
 ## 核心特性 (Key Features)
 
-- **智能协议协商与自动降级 (`rsync → SFTP → SCP`)**
-  - **本地 ↔ 远端**：自动探测两端能力，双方均有 `rsync` 时优先使用 `rsync`（支持断点续传 `--partial`、增量同步、压缩、Windows cwRsync/MSYS2/WSL 路径自动转换与密码 `SSH_ASKPASS`），否则无缝降级至内置 `libssh2` SFTP，若远端禁用了 SFTP 子系统则进一步降级至原生 SCP。
+- **智能协议协商与自动降级**
+  - **本地 ↔ 远端**：自动探测两端能力，自动模式下，小于 32 MiB 且大小已知的文件优先用 SFTP 复用连接，较大的文件在双方支持时优先用 `rsync`（支持断点续传 `--partial`、增量同步、压缩、Windows cwRsync/MSYS2/WSL 路径自动转换与密码 `SSH_ASKPASS`），否则无缝降级至内置 `libssh2` SFTP，若远端禁用了 SFTP 子系统则进一步降级至原生 SCP。
   - **远端 ↔ 远端 (Remote ↔ Remote)**：默认优先尝试**远端直连**（源服务器直接 `rsync` / `scp` 到目标服务器，走内网不绕本地），若网络不通或未配置互信免密，自动降级为**本地零落盘流式中转**（使用固定 256 KiB 内存缓冲区边读边写，不产生临时文件、传 50 GB 内存也保持平稳）。
 - **彻底解决 Xftp 内存泄漏痛点**
   - 扁平 `std::vector<FileEntry>` 虚拟表格模型（无 `QStandardItem` 对象爆炸），离开大目录自动回收堆内存。
@@ -21,6 +21,11 @@ A lightweight, leak-free native C++17 / Qt6 Widgets alternative to Xftp supporti
   - **Xftp 风格树形传输队列**：传输目录自动展开为「目录汇总行 + 逐文件子项」，实时显示完成/总文件数与出错数，支持单独暂停/恢复/删除/重试其中任意文件，双击或筛选 `Failed Only` 查看每个文件的完整错误信息。
   - **直接拖拽 (Drag & Drop)**：支持从 Windows 资源管理器直接拖文件/文件夹到远端窗口上传，支持左右栏/跨标签/跨窗口直接互拖传输。
   - **本地 `Ctrl+C` / `Ctrl+V`**：在 Windows 资源管理器中 `Ctrl+C` 复制文件/文件夹后，切到 `xsync` 任意远端窗口按 `Ctrl+V` 即可直接上传；也支持在 `xsync` 窗口之间 `Ctrl+C` / `Ctrl+X` / `Ctrl+V`（含远端到远端）。
+
+- **临时打开文件**：在文件上右键选「打开」或「打开方式」。远端文件会先下载为本地临时副本，退出 xsync 时清理。对副本的修改不会上传。
+- **恢复工作区**：退出后重新打开 xsync，可从「文件 → 恢复上次工作区」打开上次最后一个窗口中的本地标签页和已注册会话。快速连接请先保存为主机，才能在下次恢复。
+- **界面语言**：在「视图 → 语言」选择简体中文或 English，重启后生效。
+- **Windows 共享文件夹**：在本地面板输入 UNC 路径（如 `\\server\share`）或 `smb://server/share`。
 
 ## 常用快捷键 (Shortcuts)
 

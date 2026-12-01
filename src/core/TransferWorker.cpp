@@ -727,7 +727,7 @@ bool TransferWorker::execute(TransferTask& task,
     // Case A: Local <-> Local
     // -----------------------------------------------------------------------
     if (task.sourceEndpoint.isLocal() && task.destEndpoint.isLocal()) {
-        emitState(TransferStatus::Running, TransferProtocol::LocalCopy, QStringLiteral("Copying locally..."));
+        emitState(TransferStatus::Running, TransferProtocol::LocalCopy, QCoreApplication::translate("xsync", "Copying locally..."));
         bool ok = runLocalToLocal(task, cancelFlag, cb, prog, errorOut);
         if (ok && task.deleteSourceAfter &&
             QDir::cleanPath(LocalFileSystem::joinPath(task.destDir, task.itemName)) !=
@@ -742,7 +742,7 @@ bool TransferWorker::execute(TransferTask& task,
     // Case B: Local <-> Remote
     // -----------------------------------------------------------------------
     if (task.sourceEndpoint.isLocal() != task.destEndpoint.isLocal()) {
-        emitState(TransferStatus::Negotiating, TransferProtocol::Sftp, QStringLiteral("Connecting & probing..."));
+        emitState(TransferStatus::Negotiating, TransferProtocol::Sftp, QCoreApplication::translate("xsync", "Connecting & probing..."));
 
         const bool isUpload = task.sourceEndpoint.isLocal();
         const EndpointSpec& remoteEp = isUpload ? task.destEndpoint : task.sourceEndpoint;
@@ -774,7 +774,7 @@ bool TransferWorker::execute(TransferTask& task,
 
         const NegotiationPlan plan = ProtocolNegotiator::negotiate(
             task.sourceEndpoint, task.destEndpoint, srcCaps, dstCaps,
-            task.protocolPreference, task.r2rPolicy);
+            task.protocolPreference, task.r2rPolicy, task.isDir ? 0 : task.totalBytes);
 
         if (cb.onLog) {
             cb.onLog(QStringLiteral("[Task #%1] Protocol negotiation: %2 → %3")
@@ -795,7 +795,7 @@ bool TransferWorker::execute(TransferTask& task,
             const TransferProtocol proto = attempts[i];
             prog.resetClock();
             emitState(TransferStatus::Running, proto,
-                      QStringLiteral("Transferring via %1...").arg(protocolToString(proto)));
+                      QCoreApplication::translate("xsync", "Transferring via %1...").arg(protocolToString(proto)));
 
             bool ok = false;
             QString attemptErr;
@@ -846,7 +846,7 @@ bool TransferWorker::execute(TransferTask& task,
     // Case C: Remote A <-> Remote B
     // -----------------------------------------------------------------------
     emitState(TransferStatus::Negotiating, TransferProtocol::RemoteDirectRsync,
-              QStringLiteral("Connecting to both remotes..."));
+              QCoreApplication::translate("xsync", "Connecting to both remotes..."));
 
     std::unique_ptr<SshClient> ownedSrc;
     std::unique_ptr<SshClient> ownedDst;
@@ -912,7 +912,7 @@ bool TransferWorker::execute(TransferTask& task,
         const TransferProtocol proto = attempts[i];
         prog.resetClock();
         emitState(TransferStatus::Running, proto,
-                  QStringLiteral("Transferring via %1...").arg(protocolToString(proto)));
+                  QCoreApplication::translate("xsync", "Transferring via %1...").arg(protocolToString(proto)));
 
         bool ok = false;
         QString attemptErr;

@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/">
+        <file>i18n/zh_CN.json</file>
         <file>icons/app.svg</file>
         <file>icons/folder.svg</file>
         <file>icons/folder_up.svg</file>

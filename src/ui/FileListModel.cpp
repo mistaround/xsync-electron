@@ -2,6 +2,7 @@
 
 #include "ui/IconCache.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFileInfo>
 
@@ -40,7 +41,7 @@ QVariant FileListModel::data(const QModelIndex& index, int role) const {
             case ColName:
                 return e.name;
             case ColSize:
-                if (e.isParentLink || e.isDir) return QStringLiteral("<DIR>");
+                if (e.isParentLink || e.isDir) return QCoreApplication::translate("xsync", "<DIR>");
                 return formatBytes(e.size);
             case ColModified:
                 if (e.isParentLink || e.modifiedEpoch <= 0) return QString();
@@ -50,14 +51,14 @@ QVariant FileListModel::data(const QModelIndex& index, int role) const {
                 if (e.isParentLink) return QString();
                 return formatPermissions(e.permissions, e.isDir, e.isSymlink);
             case ColType: {
-                if (e.isParentLink) return QStringLiteral("Parent");
-                if (e.isSymlink) return e.isDir ? QStringLiteral("Symlink (Dir)") : QStringLiteral("Symlink");
-                if (e.isDir) return QStringLiteral("Folder");
+                if (e.isParentLink) return QCoreApplication::translate("xsync", "Parent");
+                if (e.isSymlink) return e.isDir ? QCoreApplication::translate("xsync", "Symlink (Dir)") : QCoreApplication::translate("xsync", "Symlink");
+                if (e.isDir) return QCoreApplication::translate("xsync", "Folder");
                 const int dot = e.name.lastIndexOf(QLatin1Char('.'));
                 const QString ext = (dot > 0 && dot + 1 < e.name.size())
                                         ? e.name.mid(dot + 1).toUpper()
                                         : QString();
-                return ext.isEmpty() ? QStringLiteral("File") : (ext + QStringLiteral(" File"));
+                return ext.isEmpty() ? QCoreApplication::translate("xsync", "File") : (ext + QCoreApplication::translate("xsync", " File"));
             }
             default:
                 return {};
@@ -65,7 +66,7 @@ QVariant FileListModel::data(const QModelIndex& index, int role) const {
     }
 
     if (role == Qt::ToolTipRole) {
-        if (e.isParentLink) return QStringLiteral("Go to parent folder");
+        if (e.isParentLink) return QCoreApplication::translate("xsync", "Go to parent folder");
         if (e.isSymlink && !e.symlinkTarget.isEmpty()) {
             return QStringLiteral("%1 -> %2").arg(e.fullPath, e.symlinkTarget);
         }
@@ -78,11 +79,11 @@ QVariant FileListModel::data(const QModelIndex& index, int role) const {
 QVariant FileListModel::headerData(int section, Qt::Orientation orientation, int role) const {
     if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return {};
     switch (section) {
-        case ColName: return QStringLiteral("Name");
-        case ColSize: return QStringLiteral("Size");
-        case ColModified: return QStringLiteral("Modified");
-        case ColPermissions: return QStringLiteral("Permissions");
-        case ColType: return QStringLiteral("Type");
+        case ColName: return QCoreApplication::translate("xsync", "Name");
+        case ColSize: return QCoreApplication::translate("xsync", "Size");
+        case ColModified: return QCoreApplication::translate("xsync", "Modified");
+        case ColPermissions: return QCoreApplication::translate("xsync", "Permissions");
+        case ColType: return QCoreApplication::translate("xsync", "Type");
         default: return {};
     }
 }
@@ -104,26 +105,14 @@ void FileListModel::setEntries(std::vector<FileEntry> entries,
                                bool includeParentLink,
                                const QString& parentPath) {
     beginResetModel();
-    const size_t prevCap = entries_.capacity();
-    entries_.clear();
-
-    const size_t total = entries.size() + (includeParentLink ? 1 : 0);
-    // Shrink heap buffer after browsing huge folders (> 4096 items) to keep RAM flat
-    if (prevCap > 4096 && total < prevCap / 4) {
-        std::vector<FileEntry>().swap(entries_);
-    }
-    entries_.reserve(total);
-
+    entries_ = std::move(entries);
     if (includeParentLink) {
         FileEntry up;
         up.name = QStringLiteral("..");
         up.fullPath = parentPath;
         up.isDir = true;
         up.isParentLink = true;
-        entries_.push_back(std::move(up));
-    }
-    for (FileEntry& e : entries) {
-        entries_.push_back(std::move(e));
+        entries_.insert(entries_.begin(), std::move(up));
     }
     endResetModel();
 }
@@ -167,7 +156,7 @@ bool FileSortFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex
     const FileEntry* e = m->entryAt(sourceRow);
     if (!e) return false;
     if (e->isParentLink) return true;
-    if (!showHidden_ && e->name.startsWith(QLatin1Char('.'))) return false;
+    if (!showHidden_ && (e->isHidden || e->name.startsWith(QLatin1Char('.')))) return false;
     if (!nameFilter_.isEmpty() && !e->name.contains(nameFilter_, Qt::CaseInsensitive)) return false;
     return true;
 }

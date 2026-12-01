@@ -178,6 +178,25 @@ Host gpu-train
             QCOMPARE(plan.primary, TransferProtocol::Scp);
         }
 
+        // Auto reuses SFTP for small known sizes without changing explicit rsync.
+        {
+            constexpr uint64_t imageBytes = 10 * 1024 * 1024;
+            constexpr uint64_t largeBytes = 32 * 1024 * 1024;
+            auto small = ProtocolNegotiator::negotiate(
+                local, epA, fullCaps, fullCaps, ProtocolPreference::Auto,
+                RemoteToRemotePolicy::DirectThenRelay, imageBytes);
+            QCOMPARE(small.primary, TransferProtocol::Sftp);
+            QCOMPARE(small.fallbacks.front(), TransferProtocol::Rsync);
+            auto large = ProtocolNegotiator::negotiate(
+                epA, local, fullCaps, fullCaps, ProtocolPreference::Auto,
+                RemoteToRemotePolicy::DirectThenRelay, largeBytes);
+            QCOMPARE(large.primary, TransferProtocol::Rsync);
+            auto explicitRsync = ProtocolNegotiator::negotiate(
+                local, epA, fullCaps, fullCaps, ProtocolPreference::Rsync,
+                RemoteToRemotePolicy::DirectThenRelay, imageBytes);
+            QCOMPARE(explicitRsync.primary, TransferProtocol::Rsync);
+        }
+
         // 4. Remote <-> Remote (DirectThenRelay): both have rsync => Direct rsync -> Direct SCP -> Relay SFTP -> Relay SCP
         {
             auto plan = ProtocolNegotiator::negotiate(

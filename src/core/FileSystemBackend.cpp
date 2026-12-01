@@ -2,8 +2,14 @@
 
 #include <QDir>
 #include <QFile>
+#include <QDirIterator>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <QFileInfo>
-#include <QStandardPaths>
+#include <QUrl>
+#include <memory>
 
 namespace xsync {
 
@@ -18,6 +24,11 @@ QString LocalFileSystem::normalizePath(const QString& path) {
 #ifdef _WIN32
     if (p == QLatin1String("/") || p == QLatin1String("\\") || p == QLatin1String("Computer")) {
         return QStringLiteral("/");  // Virtual drives list root on Windows
+    }
+    if (p.startsWith(QLatin1String("smb://"), Qt::CaseInsensitive)) {
+        const QUrl url(p);
+        if (!url.host().isEmpty())
+            p = QStringLiteral("//") + url.host() + url.path();
     }
     p.replace(QLatin1Char('\\'), QLatin1Char('/'));
     if (p.size() == 2 && p[1] == QLatin1Char(':')) {
@@ -38,15 +49,15 @@ QString LocalFileSystem::parentPath(const QString& path) {
         return QStringLiteral("/");
     }
 #endif
-    QDir d(norm);
-    if (!d.cdUp()) {
+    // Derive the parent lexically. cdUp() would probe the filesystem on the GUI thread.
+    const int slash = norm.lastIndexOf(QLatin1Char('/'));
 #ifdef _WIN32
-        return QStringLiteral("/");
-#else
-        return QStringLiteral("/");
+    if (norm.startsWith(QLatin1String("//")) && norm.count(QLatin1Char('/')) <= 3)
+        return norm;  // A UNC share root has no browsable parent.
+    if (slash == 2 && norm.at(1) == QLatin1Char(':')) return norm.left(3);
 #endif
-    }
-    return QDir::cleanPath(d.absolutePath());
+    if (slash < 0) return QLatin1String(".");
+    return slash == 0 ? QLatin1String("/") : norm.left(slash);
 }
 
 QString LocalFileSystem::joinPath(const QString& dir, const QString& name) {
@@ -59,8 +70,10 @@ QString LocalFileSystem::joinPath(const QString& dir, const QString& name) {
 
 bool LocalFileSystem::listDirectory(const QString& dirPath,
                                     std::vector<FileEntry>& outEntries,
-                                    QString& errorOut) {
+                                    QString& errorOut,
+                                    const std::atomic<bool>* cancelFlag) {
     outEntries.clear();
+    errorOut.clear();
     const QString norm = normalizePath(dirPath);
 
 #ifdef _WIN32
@@ -78,28 +91,76 @@ bool LocalFileSystem::listDirectory(const QString& dirPath,
         }
         return true;
     }
-#endif
 
-    QDir dir(norm);
-    if (!dir.exists()) {
+    // FindFirstFileEx returns metadata with the names and asks SMB for a larger batch.
+    // The extended path form also supports UNC paths and files beyond MAX_PATH.
+    QString native = QDir::toNativeSeparators(norm);
+    if (native.startsWith(QLatin1String("\\\\"))) {
+        native = QStringLiteral("\\\\?\\UNC\\") + native.mid(2);
+    } else if (native.size() >= 3 && native.at(1) == QLatin1Char(':')) {
+        native.prepend(QStringLiteral("\\\\?\\"));
+    }
+    const QString prefix = native.endsWith(QLatin1Char('\\')) ? native : native + QLatin1Char('\\');
+    const QString pattern = prefix + QLatin1Char('*');
+    WIN32_FIND_DATAW data{};
+    const auto* search = reinterpret_cast<LPCWSTR>(pattern.utf16());
+    HANDLE handle = FindFirstFileExW(search, FindExInfoBasic, &data, FindExSearchNameMatch,
+                                     nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (handle == INVALID_HANDLE_VALUE && GetLastError() == ERROR_INVALID_PARAMETER) {
+        handle = FindFirstFileExW(search, FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
+    }
+    if (handle == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND) {
+            const DWORD attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(native.utf16()));
+            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                return true;
+        }
+        errorOut = QStringLiteral("Cannot list directory %1 (Windows error %2)").arg(norm).arg(error);
+        return false;
+    }
+    const auto closeFind = [](void* value) { FindClose(value); };
+    const std::unique_ptr<void, decltype(closeFind)> guard(handle, closeFind);
+    const QString pathPrefix = norm.endsWith(QLatin1Char('/')) ? norm : norm + QLatin1Char('/');
+    do {
+        if (cancelFlag && cancelFlag->load()) return false;
+        FileEntry e;
+        e.name = QString::fromWCharArray(data.cFileName);
+        if (e.name == QLatin1String(".") || e.name == QLatin1String("..")) continue;
+        e.fullPath = pathPrefix + e.name;
+        e.isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        e.isSymlink = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                      (data.dwReserved0 == IO_REPARSE_TAG_SYMLINK || data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
+        e.isHidden = (data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+        if (!e.isDir) e.size = (uint64_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+        const uint64_t ticks = (uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) |
+                               data.ftLastWriteTime.dwLowDateTime;
+        if (ticks != 0) e.modifiedEpoch = int64_t(ticks / 10000000) - 11644473600LL;
+        // Win32 enumeration exposes DOS attributes, not POSIX mode bits or effective ACLs.
+        e.permissions = (e.isDir ? 0555 : 0444) |
+                        ((data.dwFileAttributes & FILE_ATTRIBUTE_READONLY) ? 0 : 0222);
+        outEntries.push_back(std::move(e));
+    } while (FindNextFileW(handle, &data));
+    const DWORD error = GetLastError();
+    if (error == ERROR_NO_MORE_FILES) return true;
+    errorOut = QStringLiteral("Cannot finish listing %1 (Windows error %2)").arg(norm).arg(error);
+    return false;
+#else
+    if (!QDir(norm).exists()) {
         errorOut = QStringLiteral("Directory does not exist: %1").arg(norm);
         return false;
     }
 
-    const QFileInfoList infos = dir.entryInfoList(
-        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
-        QDir::NoSort);
-    outEntries.reserve(static_cast<size_t>(infos.size()));
-
-    for (const QFileInfo& fi : infos) {
+    QDirIterator entries(norm, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    while (entries.hasNext()) {
+        if (cancelFlag && cancelFlag->load()) return false;
+        const QFileInfo fi = entries.nextFileInfo();
         FileEntry e;
         e.name = fi.fileName();
-        e.fullPath = QDir::cleanPath(fi.absoluteFilePath());
+        e.fullPath = fi.filePath();
         e.isDir = fi.isDir();
         e.isSymlink = fi.isSymLink();
-        if (e.isSymlink) {
-            e.symlinkTarget = fi.symLinkTarget();
-        }
+        if (e.isSymlink) e.symlinkTarget = fi.symLinkTarget();
         e.size = e.isDir ? 0 : static_cast<uint64_t>(std::max<qint64>(0, fi.size()));
         e.modifiedEpoch = fi.lastModified().toSecsSinceEpoch();
 
@@ -119,6 +180,7 @@ bool LocalFileSystem::listDirectory(const QString& dirPath,
         outEntries.push_back(std::move(e));
     }
     return true;
+#endif
 }
 
 bool LocalFileSystem::mkdir(const QString& dirPath, QString& errorOut) {

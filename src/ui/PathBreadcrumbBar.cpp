@@ -2,6 +2,7 @@
 
 #include "ui/IconCache.h"
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
@@ -78,7 +79,7 @@ PathBreadcrumbBar::PathBreadcrumbBar(QWidget* parent) : QWidget(parent) {
     overflowBtn_ = new QToolButton(breadcrumbFrame_);
     overflowBtn_->setObjectName(QStringLiteral("pathOverflowBtn"));
     overflowBtn_->setText(QStringLiteral("\u2026"));
-    overflowBtn_->setToolTip(QStringLiteral("Show parent directories"));
+    overflowBtn_->setToolTip(QCoreApplication::translate("xsync", "Show parent directories"));
     overflowBtn_->setCursor(Qt::PointingHandCursor);
     overflowBtn_->setFocusPolicy(Qt::NoFocus);
     overflowBtn_->setVisible(false);
@@ -540,23 +541,23 @@ void PathBreadcrumbBar::showBarContextMenu(const QPoint& globalPos, int segmentI
     QMenu menu(this);
     if (segmentIndex >= 0 && segmentIndex < static_cast<int>(segments_.size())) {
         const PathSegment& seg = segments_[static_cast<size_t>(segmentIndex)];
-        QAction* actOpen = menu.addAction(QStringLiteral("Open \"%1\"").arg(escapeMnemonic(seg.label)));
+        QAction* actOpen = menu.addAction(QCoreApplication::translate("xsync", "Open \"%1\"").arg(escapeMnemonic(seg.label)));
         connect(actOpen, &QAction::triggered, this, [this, target = seg.fullPath]() {
             emit pathActivated(target);
         });
-        QAction* actCopy = menu.addAction(QStringLiteral("Copy Path"));
+        QAction* actCopy = menu.addAction(QCoreApplication::translate("xsync", "Copy Path"));
         connect(actCopy, &QAction::triggered, this, [target = seg.fullPath]() {
             QApplication::clipboard()->setText(target);
         });
         menu.addSeparator();
     } else if (!path_.isEmpty()) {
-        QAction* actCopy = menu.addAction(QStringLiteral("Copy Path"));
+        QAction* actCopy = menu.addAction(QCoreApplication::translate("xsync", "Copy Path"));
         connect(actCopy, &QAction::triggered, this, [target = path_]() {
             QApplication::clipboard()->setText(target);
         });
         menu.addSeparator();
     }
-    QAction* actEdit = menu.addAction(QStringLiteral("Edit Path\tCtrl+L"));
+    QAction* actEdit = menu.addAction(QCoreApplication::translate("xsync", "Edit Path\tCtrl+L"));
     connect(actEdit, &QAction::triggered, this, &PathBreadcrumbBar::enterEditMode);
     menu.exec(globalPos);
 }
