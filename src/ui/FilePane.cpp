@@ -957,7 +957,7 @@ void FilePane::openFile(const FileEntry& entry, bool chooseApplication) {
 #ifdef Q_OS_WIN
     // Keep the extension for file associations and avoid device names or alternate streams.
     static const QRegularExpression invalid(QStringLiteral(R"([<>:"/\\|?*\x00-\x1f])"));
-    name.replace(invalid, QLatin1Char('_'));
+    name.replace(invalid, QStringLiteral("_"));
     while (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' '))) name.chop(1);
     name.prepend(QStringLiteral("preview-"));
 #endif
