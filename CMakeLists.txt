@@ -158,7 +158,13 @@ endif()
 # ---------------------------------------------------------------------------
 # Main Executable
 # ---------------------------------------------------------------------------
-set(XSYNC_MAIN_SOURCES src/main.cpp src/mcp/McpServer.cpp src/mcp/McpServer.h)
+set(XSYNC_MAIN_SOURCES
+    src/main.cpp
+    src/mcp/McpServer.cpp
+    src/mcp/McpServer.h
+    src/mcp/McpDialog.cpp
+    src/mcp/McpDialog.h
+)
 if(WIN32)
     list(APPEND XSYNC_MAIN_SOURCES resources/app.rc)
 endif()

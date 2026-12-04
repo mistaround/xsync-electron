@@ -69,23 +69,6 @@ A lightweight, leak-free native C++17 / Qt6 Widgets alternative to Xftp supporti
 
 ## 本机 MCP（试用）
 
-1. 启动桌面版并启用 MCP。Windows 运行 `xsync.exe --enable-mcp`，Linux 运行 `./build/xsync --enable-mcp`。
-2. 在支持 MCP 的 Agent 中添加一个 **stdio** 服务器，将命令设为 xsync 可执行文件的绝对路径，参数为 `--mcp`。例如在 Codex 的 `config.toml` 中添加
+Windows 上打开 **帮助 → Agent / MCP**，点击 **启动服务**，然后复制客户端配置。Agent 使用该配置启动同一个 xsync 可执行文件，通过标准 MCP stdio 协议发现工具并提交传输。每次提交都需要在 xsync 中确认。
 
-   ```toml
-   [mcp_servers.xsync]
-   command = 'C:\Apps\xsync\xsync.exe'
-   args = ["--mcp"]
-   tool_timeout_sec = 150
-   ```
-
-3. 保持桌面版打开，试着让 Agent 把一个文件或目录上传到已注册的会话。每次提交都需要在 xsync 中确认。确认窗口显示来源和目标目录，并提示目标同名文件可能被覆盖。
-
-| 工具 | 用途 |
-| --- | --- |
-| `list_sessions` | 获取已注册 SSH 会话的 ID、名称和分组 |
-| `submit_transfer` | 指定 `sessionId`、`direction`（`upload` / `download`）、`sourceKind`（`file` / `directory`）、`localPath` 和 `remotePath`。两条路径都用绝对路径，接收方路径填写目录 |
-| `transfer_status` | 用返回的 `transferId` 查询进度、状态和错误。目录任务还提供文件计数 |
-| `cancel_transfer` | 用 `transferId` 请求取消 Agent 提交的任务 |
-
-Agent 提交的任务与手动任务共用传输队列。完成或失败时，xsync 按文件任务或目录批次显示一次桌面通知，点击可定位到队列条目。系统托盘不可用时，主窗口状态栏显示结果。任务 ID 在当前桌面进程及该任务的队列记录保留期间有效。MCP 桥接仅使用同一系统用户的本机 IPC。
+[查看 Windows 接入步骤、客户端配置和 MCP 工具接口](docs/mcp.md)。同一份说明也内置于应用，并通过 MCP 的 `resources/list` 和 `resources/read` 提供。

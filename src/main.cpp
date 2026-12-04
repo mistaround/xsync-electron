@@ -2,8 +2,8 @@
 #include "core/SshClient.h"
 #include "core/TransferManager.h"
 #include "core/Types.h"
+#include "mcp/McpDialog.h"
 #include "mcp/McpServer.h"
-#include "ui/IconCache.h"
 #include "ui/MainWindow.h"
 #include "ui/ThemeManager.h"
 
@@ -12,14 +12,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPixmap>
-#include <QSystemTrayIcon>
 #include <QStatusBar>
 #include <QSettings>
 #include <QTimer>
 #include <QTranslator>
 #include <cstring>
 #include <cstdio>
-#include <memory>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -131,34 +129,26 @@ int main(int argc, char* argv[]) {
 
     xsync::TransferManager transferMgr;
 
+    xsync::McpServer mcp(sessionStore, transferMgr, nullptr, [](bool batch, uint64_t id) {
+        for (auto* widget : QApplication::topLevelWidgets()) {
+            if (auto* window = qobject_cast<xsync::MainWindow*>(widget)) {
+                window->showTransfer(batch, id);
+                break;
+            }
+        }
+    });
     xsync::MainWindow::NewWindowFactory factory;
-    factory = [&sessionStore, &transferMgr, &factory](const xsync::SessionProfile* initSession) {
+    factory = [&sessionStore, &transferMgr, &factory, &mcp](const xsync::SessionProfile* initSession) {
         auto* win = new xsync::MainWindow(&sessionStore, &transferMgr, factory, initSession);
+        QObject::connect(win, &xsync::MainWindow::mcpSettingsRequested, win,
+                         [win, &mcp]() { xsync::showMcpDialog(mcp, win); });
         win->show();
         return win;
     };
 
     xsync::MainWindow* firstWindow = factory(nullptr);
-
-    std::unique_ptr<xsync::McpServer> mcp;
-    if (app.arguments().contains(QStringLiteral("--enable-mcp"))) {
-        mcp = std::make_unique<xsync::McpServer>(sessionStore, transferMgr, firstWindow,
-            [](bool batch, uint64_t id) {
-                for (auto* widget : QApplication::topLevelWidgets()) {
-                    if (auto* window = qobject_cast<xsync::MainWindow*>(widget)) {
-                        window->showTransfer(batch, id);
-                        break;
-                    }
-                }
-            });
-        if (!mcp->listen()) {
-            firstWindow->statusBar()->showMessage(mcp->errorString(), 10000);
-        } else if (QSystemTrayIcon::isSystemTrayAvailable()) {
-            auto* tray = new QSystemTrayIcon(xsync::IconCache::appIcon(), mcp.get());
-            tray->setToolTip(QStringLiteral("xsync"));
-            tray->show();
-        }
-    }
+    if (app.arguments().contains(QStringLiteral("--enable-mcp")) && !mcp.listen())
+        firstWindow->statusBar()->showMessage(mcp.errorString(), 10000);
 
     // Optional headless screenshot helper for automated visual verification
     for (int i = 1; i + 1 < argc; ++i) {
@@ -173,7 +163,7 @@ int main(int argc, char* argv[]) {
     }
 
     const int rc = app.exec();
-    mcp.reset();
+    mcp.stop();
     transferMgr.shutdown();
     return rc;
 }

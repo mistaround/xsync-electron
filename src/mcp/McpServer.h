@@ -17,6 +17,7 @@ class TransferManager;
 struct TransferTask;
 
 int runMcpStdio();
+QString mcpGuide();
 
 class McpServer final : public QObject {
     Q_OBJECT
@@ -26,6 +27,8 @@ public:
 
     ~McpServer() override;
     bool listen();
+    void stop();
+    bool isListening() const { return server_.isListening(); }
     QString errorString() const { return error_; }
 
 private:

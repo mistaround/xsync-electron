@@ -43,6 +43,9 @@ public:
     void applyTheme(bool dark);
     void showTransfer(bool batch, uint64_t id);
 
+signals:
+    void mcpSettingsRequested();
+
 protected:
     void closeEvent(QCloseEvent* event) override;
 

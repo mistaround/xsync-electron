@@ -2,12 +2,14 @@
 
 #include "core/SessionStore.h"
 #include "core/TransferManager.h"
+#include "ui/IconCache.h"
 
 #include <QApplication>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonArray>
@@ -32,6 +34,7 @@
 namespace xsync {
 namespace {
 
+constexpr auto guideUri = "xsync://mcp/guide";
 constexpr qsizetype maxMessage = 256 * 1024;
 constexpr int approvalTimeoutMs = 120000;
 
@@ -58,7 +61,7 @@ QJsonObject callDesktop(const QJsonObject& params) {
     QLocalSocket socket;
     socket.connectToServer(socketName());
     if (!socket.waitForConnected(1500))
-        return error(QStringLiteral("Start xsync with --enable-mcp under the same user account."));
+        return error(QStringLiteral("In the xsync desktop, open Help > Agent / MCP and start the service under the same user account."));
     socket.write(encode(params));
     while (socket.bytesToWrite() && socket.waitForBytesWritten(1500)) {}
     QByteArray response;
@@ -114,7 +117,10 @@ QJsonObject mcpResponse(const QJsonObject& request, bool& initialized) {
         static const QStringList versions{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"};
         const auto requested = params.value("protocolVersion").toString();
         result = {{"protocolVersion", versions.contains(requested) ? requested : versions[2]},
-                  {"capabilities", QJsonObject{{"tools", QJsonObject{}}}},
+                  {"capabilities", QJsonObject{{"tools", QJsonObject{}}, {"resources", QJsonObject{}}}},
+                  {"instructions", "Discover tools with tools/list and read xsync://mcp/guide for setup and usage. "
+                                   "Start the desktop service from Help > Agent / MCP. Each transfer needs desktop approval; "
+                                   "poll transfer_status after it is queued."},
                   {"serverInfo", QJsonObject{{"name", "xsync"}, {"version", QCoreApplication::applicationVersion()}}}};
         initialized = true;
     } else if (method == QLatin1String("ping")) {
@@ -122,6 +128,18 @@ QJsonObject mcpResponse(const QJsonObject& request, bool& initialized) {
     } else if (!initialized) {
         response["error"] = QJsonObject{{"code", -32002}, {"message", "Server not initialized"}};
         return response;
+    } else if (method == QLatin1String("resources/list")) {
+        result["resources"] = QJsonArray{QJsonObject{{"uri", guideUri}, {"name", "xsync MCP guide"},
+                                                    {"mimeType", "text/markdown"}}};
+    } else if (method == QLatin1String("resources/templates/list")) {
+        result["resourceTemplates"] = QJsonArray{};
+    } else if (method == QLatin1String("resources/read")) {
+        if (params.value("uri") != QLatin1String(guideUri)) {
+            response["error"] = QJsonObject{{"code", -32002}, {"message", "Resource not found"}};
+            return response;
+        }
+        result["contents"] = QJsonArray{QJsonObject{{"uri", guideUri}, {"mimeType", "text/markdown"},
+                                                   {"text", mcpGuide()}}};
     } else if (method == QLatin1String("tools/list")) {
         result["tools"] = toolList();
     } else if (method == QLatin1String("tools/call")) {
@@ -194,6 +212,11 @@ QJsonObject progress(const Entry& entry) {
 }
 
 }  // namespace
+
+QString mcpGuide() {
+    QFile file(QStringLiteral(":/docs/mcp.md"));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
 
 int runMcpStdio() {
     bool initialized = false;
@@ -272,28 +295,43 @@ McpServer::McpServer(SessionStore& sessions, TransferManager& transfers, QWidget
 }
 
 McpServer::~McpServer() {
-    if (pendingApproval_) pendingApproval_->reject();
+    stop();
+}
+
+void McpServer::stop() {
+    server_.close();
     for (auto* socket : server_.findChildren<QLocalSocket*>()) {
-        QObject::disconnect(socket, nullptr, nullptr, nullptr);
         socket->abort();
     }
+    if (pendingApproval_) pendingApproval_->reject();
+    lock_.unlock();
 }
 
 bool McpServer::listen() {
+    if (server_.isListening()) return true;
+    error_.clear();
     lock_.setStaleLockTime(0);
     if (!lock_.tryLock()) {
         error_ = tr("Could not acquire the local MCP server lock.");
         return false;
     }
     const auto name = socketName();
-    if (server_.listen(name)) return true;
+    bool started = server_.listen(name);
 #ifndef Q_OS_WIN
-    if (server_.serverError() == QAbstractSocket::AddressInUseError &&
-        QLocalServer::removeServer(name) && server_.listen(name)) return true;
+    if (!started && server_.serverError() == QAbstractSocket::AddressInUseError &&
+        QLocalServer::removeServer(name)) {
+        started = server_.listen(name);
+    }
 #endif
-    error_ = server_.errorString();
-    lock_.unlock();
-    return false;
+    if (!started) {
+        error_ = server_.errorString();
+        lock_.unlock();
+    } else if (QSystemTrayIcon::isSystemTrayAvailable() && !findChild<QSystemTrayIcon*>()) {
+        auto* tray = new QSystemTrayIcon(IconCache::appIcon(), this);
+        tray->setToolTip(QStringLiteral("xsync"));
+        tray->show();
+    }
+    return started;
 }
 
 void McpServer::dispatch(QLocalSocket* socket, const QJsonObject& request) {

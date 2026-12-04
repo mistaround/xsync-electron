@@ -324,6 +324,7 @@ void MainWindow::setupMenus() {
                         this, &MainWindow::onTrimMemory);
 
     auto* helpMenu = menuBar()->addMenu(QCoreApplication::translate("xsync", "&Help"));
+    helpMenu->addAction(QCoreApplication::translate("xsync", "Agent / MCP"), this, &MainWindow::mcpSettingsRequested);
     helpMenu->addAction(QCoreApplication::translate("xsync", "About xsync..."), this, &MainWindow::showAboutDialog);
 }
 
