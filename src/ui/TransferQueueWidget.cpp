@@ -668,6 +668,18 @@ TransferQueueWidget::TransferQueueWidget(TransferManager* manager, QWidget* pare
     updateButtonStates();
 }
 
+void TransferQueueWidget::selectTransfer(bool batch, uint64_t id) {
+    filterCombo_->setCurrentIndex(filterCombo_->findData(TransferQueueFilterProxy::FilterAll));
+    for (int row = 0; row < proxy_->rowCount(); ++row) {
+        const auto index = proxy_->index(row, TransferQueueModel::ColItem);
+        if (index.data(TransferQueueModel::RoleIsBatch).toBool() != batch ||
+            index.data(TransferQueueModel::RoleItemId).toULongLong() != id) continue;
+        view_->setCurrentIndex(index);
+        view_->scrollTo(index);
+        break;
+    }
+}
+
 void TransferQueueWidget::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
     if (event && (event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange)) {

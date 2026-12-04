@@ -117,6 +117,7 @@ class TransferQueueWidget : public QWidget {
     Q_OBJECT
 public:
     explicit TransferQueueWidget(TransferManager* manager, QWidget* parent = nullptr);
+    void selectTransfer(bool batch, uint64_t id);
 
 protected:
     void changeEvent(QEvent* event) override;

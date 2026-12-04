@@ -2,6 +2,8 @@
 #include "core/SshClient.h"
 #include "core/TransferManager.h"
 #include "core/Types.h"
+#include "mcp/McpServer.h"
+#include "ui/IconCache.h"
 #include "ui/MainWindow.h"
 #include "ui/ThemeManager.h"
 
@@ -10,11 +12,14 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPixmap>
+#include <QSystemTrayIcon>
+#include <QStatusBar>
 #include <QSettings>
 #include <QTimer>
 #include <QTranslator>
 #include <cstring>
 #include <cstdio>
+#include <memory>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -87,6 +92,12 @@ int main(int argc, char* argv[]) {
         return rc;
     }
 
+    if (argc > 1 && std::strcmp(argv[1], "--mcp") == 0) {
+        QCoreApplication app(argc, argv);
+        app.setApplicationVersion(QStringLiteral("1.0.4"));
+        return xsync::runMcpStdio();
+    }
+
     xsync::SshGlobalInit sshInit;
 
     QApplication app(argc, argv);
@@ -129,6 +140,26 @@ int main(int argc, char* argv[]) {
 
     xsync::MainWindow* firstWindow = factory(nullptr);
 
+    std::unique_ptr<xsync::McpServer> mcp;
+    if (app.arguments().contains(QStringLiteral("--enable-mcp"))) {
+        mcp = std::make_unique<xsync::McpServer>(sessionStore, transferMgr, firstWindow,
+            [](bool batch, uint64_t id) {
+                for (auto* widget : QApplication::topLevelWidgets()) {
+                    if (auto* window = qobject_cast<xsync::MainWindow*>(widget)) {
+                        window->showTransfer(batch, id);
+                        break;
+                    }
+                }
+            });
+        if (!mcp->listen()) {
+            firstWindow->statusBar()->showMessage(mcp->errorString(), 10000);
+        } else if (QSystemTrayIcon::isSystemTrayAvailable()) {
+            auto* tray = new QSystemTrayIcon(xsync::IconCache::appIcon(), mcp.get());
+            tray->setToolTip(QStringLiteral("xsync"));
+            tray->show();
+        }
+    }
+
     // Optional headless screenshot helper for automated visual verification
     for (int i = 1; i + 1 < argc; ++i) {
         if (QString::fromLocal8Bit(argv[i]) == QLatin1String("--screenshot")) {
@@ -142,6 +173,7 @@ int main(int argc, char* argv[]) {
     }
 
     const int rc = app.exec();
+    mcp.reset();
     transferMgr.shutdown();
     return rc;
 }

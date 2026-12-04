@@ -103,6 +103,19 @@ MainWindow::MainWindow(SessionStore* sessionStore,
     updateStatusStats();
 }
 
+void MainWindow::showTransfer(bool batch, uint64_t id) {
+    for (auto* tabs : findChildren<QTabWidget*>()) {
+        if (tabs->indexOf(queueWidget_) < 0) continue;
+        tabs->setCurrentWidget(queueWidget_);
+        break;
+    }
+    queueWidget_->selectTransfer(batch, id);
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    show();
+    raise();
+    activateWindow();
+}
+
 MainWindow::~MainWindow() = default;
 
 void MainWindow::closeEvent(QCloseEvent* event) {
