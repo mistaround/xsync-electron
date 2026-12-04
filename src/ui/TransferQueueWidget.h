@@ -5,6 +5,7 @@
 #include <QAbstractItemModel>
 #include <QHash>
 #include <QSortFilterProxyModel>
+#include <QSet>
 #include <QStyledItemDelegate>
 #include <QWidget>
 #include <vector>
@@ -72,6 +73,8 @@ private:
     void onBatchAdded(const TransferBatch& b);
     void onBatchUpdated(const TransferBatch& b);
     void onBatchRemoved(uint64_t batchId);
+    void onFinishedEntriesRemoved(const QSet<uint64_t>& taskIds, const QSet<uint64_t>& batchIds);
+    void eraseBatchData(uint64_t batchId);
     void onTaskAdded(const TransferTask& t);
     void onTaskUpdated(const TransferTask& t);
     void onTaskRemoved(uint64_t taskId);

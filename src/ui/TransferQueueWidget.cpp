@@ -65,6 +65,7 @@ TransferQueueModel::TransferQueueModel(TransferManager* manager, QObject* parent
         connect(manager, &TransferManager::taskAdded, this, &TransferQueueModel::onTaskAdded);
         connect(manager, &TransferManager::taskUpdated, this, &TransferQueueModel::onTaskUpdated);
         connect(manager, &TransferManager::taskRemoved, this, &TransferQueueModel::onTaskRemoved);
+        connect(manager, &TransferManager::finishedEntriesRemoved, this, &TransferQueueModel::onFinishedEntriesRemoved);
     }
 }
 
@@ -120,7 +121,8 @@ int TransferQueueModel::rowCount(const QModelIndex& parent) const {
     if (parent.row() < 0 || static_cast<size_t>(parent.row()) >= topItems_.size()) return 0;
     const TopEntry& te = topItems_[static_cast<size_t>(parent.row())];
     if (!te.isBatch) return 0;
-    return static_cast<int>(batchChildren_.value(te.id).size());
+    const auto children = batchChildren_.constFind(te.id);
+    return children == batchChildren_.constEnd() ? 0 : static_cast<int>(children->size());
 }
 
 int TransferQueueModel::columnCount(const QModelIndex& /*parent*/) const {
@@ -336,13 +338,44 @@ void TransferQueueModel::onBatchRemoved(uint64_t batchId) {
     const int row = findTopRow(true, batchId);
     if (row < 0) return;
     beginRemoveRows(QModelIndex(), row, row);
-    for (uint64_t cid : batchChildren_.value(batchId)) {
-        tasks_.remove(cid);
-    }
-    batchChildren_.remove(batchId);
-    batches_.remove(batchId);
+    eraseBatchData(batchId);
     topItems_.erase(topItems_.begin() + row);
     endRemoveRows();
+}
+
+void TransferQueueModel::eraseBatchData(uint64_t batchId) {
+    const auto children = batchChildren_.find(batchId);
+    if (children != batchChildren_.end()) {
+        for (uint64_t id : children.value()) tasks_.remove(id);
+        batchChildren_.erase(children);
+    }
+    batches_.remove(batchId);
+}
+
+void TransferQueueModel::onFinishedEntriesRemoved(const QSet<uint64_t>& taskIds,
+                                                  const QSet<uint64_t>& batchIds) {
+    const auto selected = [&](const TopEntry& entry) {
+        return entry.isBatch ? batchIds.contains(entry.id) : taskIds.contains(entry.id);
+    };
+    // Remove contiguous spans of top-level rows. Qt removes every child with
+    // its parent and preserves persistent indexes belonging to surviving rows.
+    for (int last = static_cast<int>(topItems_.size()) - 1; last >= 0;) {
+        if (!selected(topItems_[last])) {
+            --last;
+            continue;
+        }
+        int first = last;
+        while (first > 0 && selected(topItems_[first - 1])) --first;
+        beginRemoveRows({}, first, last);
+        for (int row = first; row <= last; ++row) {
+            const auto& entry = topItems_[row];
+            if (entry.isBatch) eraseBatchData(entry.id);
+            else tasks_.remove(entry.id);
+        }
+        topItems_.erase(topItems_.begin() + first, topItems_.begin() + last + 1);
+        endRemoveRows();
+        last = first - 1;
+    }
 }
 
 void TransferQueueModel::onTaskAdded(const TransferTask& t) {

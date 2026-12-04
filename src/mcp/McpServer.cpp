@@ -292,6 +292,11 @@ McpServer::McpServer(SessionStore& sessions, TransferManager& transfers, QWidget
     };
     connect(&transfers_, &TransferManager::taskRemoved, this, [removed](uint64_t id) { removed(false, id); });
     connect(&transfers_, &TransferManager::batchRemoved, this, [removed](uint64_t id) { removed(true, id); });
+    connect(&transfers_, &TransferManager::finishedEntriesRemoved, this,
+            [removed](const QSet<uint64_t>& taskIds, const QSet<uint64_t>& batchIds) {
+        for (uint64_t id : taskIds) removed(false, id);
+        for (uint64_t id : batchIds) removed(true, id);
+    });
 }
 
 McpServer::~McpServer() {
